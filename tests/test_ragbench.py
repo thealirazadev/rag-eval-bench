@@ -149,7 +149,7 @@ def test_fetch_widens_until_k_distinct_documents() -> None:
     ranked = top_documents(retriever, "alpha", 2, len(chunked))
 
     assert ranked_documents(retriever.search("alpha", 10)) == ["a"]
-    assert ranked == ["a", "b"]
+    assert ranked.documents == ["a", "b"]
     assert recall_at_k(ranked, frozenset({"a", "b"}), 2) == 1.0
 
 

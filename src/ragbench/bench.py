@@ -5,15 +5,23 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, replace
 
-from ragbench.chunking import Chunker, build_chunker
+from ragbench.chunking import Chunk, Chunker, build_chunker
 from ragbench.data import Dataset
-from ragbench.metrics import mrr_at_k, ndcg_at_k, ranked_documents, recall_at_k
+from ragbench.metrics import (
+    Ranking,
+    mrr_at_k,
+    ndcg_at_k,
+    rank_scored_chunks,
+    ranked_documents,
+    recall_at_k,
+)
 from ragbench.retrievers import (
     BM25,
     Dense,
     Embedder,
     Hybrid,
     Retriever,
+    ScoredRetriever,
     TrigramEmbedder,
     VoyageEmbedder,
 )
@@ -80,18 +88,34 @@ class Scores:
     per_query_ndcg: tuple[float, ...]
 
 
-def top_documents(retriever: Retriever, query: str, k: int, total_chunks: int) -> list[str]:
+def top_documents(retriever: Retriever, query: str, k: int, total_chunks: int) -> Ranking:
     """Documents in rank order, fetching more chunks until k distinct documents are found.
 
     Starts at 5k chunks and widens until there are k documents or every chunk has been fetched,
-    so a chunker that splits one document into many chunks cannot leave the top k short.
+    so a chunker that splits one document into many chunks cannot leave the top k short. For a
+    retriever that reports scores, documents with equal scores form one tied group, and the
+    fetch also widens until the group holding the k-th document is complete.
     """
     fetch = k * 5
     while True:
-        ranked = ranked_documents(retriever.search(query, fetch))
-        if len(ranked) >= k or fetch >= total_chunks:
-            return ranked
+        if isinstance(retriever, ScoredRetriever):
+            scored = retriever.search_scored(query, fetch)
+            ranking = rank_scored_chunks(scored)
+            exhausted = len(scored) < fetch or fetch >= total_chunks
+            if exhausted or (len(ranking) >= k and _closes_kth_group(ranking, scored, k)):
+                return ranking
+        else:
+            documents = ranked_documents(retriever.search(query, fetch))
+            if len(documents) >= k or fetch >= total_chunks:
+                return Ranking.strict(documents)
         fetch = min(fetch * 4, total_chunks)
+
+
+def _closes_kth_group(ranking: Ranking, scored: Sequence[tuple[Chunk, float]], k: int) -> bool:
+    """Whether the fetched chunks already run past the score of the k-th document."""
+    kth = ranking.documents[k - 1]
+    kth_score = next(score for chunk, score in scored if chunk.doc_id == kth)
+    return scored[-1][1] < kth_score
 
 
 def evaluate(dataset: Dataset, chunker: Chunker, retriever: Retriever, k: int) -> Scores:
