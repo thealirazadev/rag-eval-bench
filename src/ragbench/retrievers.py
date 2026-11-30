@@ -1,10 +1,14 @@
 """Retrievers: BM25, dense (cosine over embeddings), and hybrid (reciprocal rank fusion)."""
 
+import datetime
+import email.utils
 import hashlib
 import math
+import random
 import re
+import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 import httpx
@@ -136,33 +140,119 @@ class EmbeddingError(Exception):
 
 
 class VoyageEmbedder:
-    url = "https://api.voyageai.com/v1/embeddings"
+    """Voyage AI embeddings, batched, with retries on rate limits and server errors.
 
-    def __init__(self, api_key: str, model: str = "voyage-3.5") -> None:
+    429 and 5xx responses and transport failures (timeouts, dropped connections) are retried with
+    exponential backoff and jitter, honouring ``Retry-After`` when the API sends it. Other errors
+    fail at once. Responses are checked to hold exactly one embedding per input text.
+    """
+
+    url = "https://api.voyageai.com/v1/embeddings"
+    batch_size = 128
+    retryable_statuses = frozenset({429, 500, 502, 503, 504})
+    max_retry_after = 120.0
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "voyage-3.5",
+        *,
+        max_retries: int = 5,
+        backoff: float = 1.0,
+        max_backoff: float = 30.0,
+    ) -> None:
         self.name = f"voyage:{model}"
         self._model = model
         self._client = httpx.Client(timeout=60, headers={"Authorization": f"Bearer {api_key}"})
+        self.max_retries, self.backoff, self.max_backoff = max_retries, backoff, max_backoff
+        self._sleep: Callable[[float], None] = time.sleep
+        self._random = random.Random()
 
     def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), 128):
-            try:
-                response = self._client.post(
-                    self.url,
-                    json={
-                        "input": list(texts[start : start + 128]),
-                        "model": self._model,
-                        "input_type": "query" if kind == "query" else "document",
-                    },
-                )
-            except httpx.HTTPError as exc:
-                raise EmbeddingError(f"Voyage API unreachable: {exc}") from exc
-            if response.status_code != 200:
-                hint = " (check VOYAGE_API_KEY)" if response.status_code in (401, 403) else ""
-                raise EmbeddingError(f"Voyage API returned HTTP {response.status_code}{hint}")
-            data = sorted(response.json()["data"], key=lambda item: item["index"])
-            vectors.extend(item["embedding"] for item in data)
+        for start in range(0, len(texts), self.batch_size):
+            batch = list(texts[start : start + self.batch_size])
+            vectors.extend(self._embed_batch(batch, "query" if kind == "query" else "document"))
         return vectors
+
+    def _embed_batch(self, batch: list[str], input_type: str) -> list[list[float]]:
+        payload = {"input": batch, "model": self._model, "input_type": input_type}
+        attempts = self.max_retries + 1
+        tried = f"after {attempts} attempt{'s' if attempts > 1 else ''}"
+        for attempt in range(attempts):
+            last = attempt == attempts - 1
+            try:
+                response = self._client.post(self.url, json=payload)
+            except httpx.TransportError as exc:
+                if last:
+                    raise EmbeddingError(f"Voyage API unreachable {tried}: {exc}") from exc
+                self._sleep(self._delay(attempt, None))
+                continue
+            if response.status_code == 200:
+                return _parse_embeddings(response, len(batch))
+            if response.status_code not in self.retryable_statuses:
+                raise EmbeddingError(_describe_failure(response))
+            if last:
+                raise EmbeddingError(f"{_describe_failure(response)} {tried}")
+            self._sleep(self._delay(attempt, response.headers.get("retry-after")))
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _delay(self, attempt: int, retry_after: str | None) -> float:
+        """Seconds to wait before the next attempt: the server's hint, else jittered backoff."""
+        hinted = _parse_retry_after(retry_after)
+        if hinted is not None:
+            return min(hinted, self.max_retry_after)
+        ceiling = min(self.max_backoff, self.backoff * 2.0**attempt)
+        return ceiling / 2 + self._random.uniform(0, ceiling / 2)
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return max(0.0, (when - datetime.datetime.now(datetime.UTC)).total_seconds())
+
+
+def _describe_failure(response: httpx.Response) -> str:
+    message = f"Voyage API returned HTTP {response.status_code}"
+    if response.status_code in (401, 403):
+        return message + " (check VOYAGE_API_KEY)"
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    if isinstance(detail, str) and detail:
+        message += f": {detail[:200]}"
+    return message
+
+
+def _parse_embeddings(response: httpx.Response, expected: int) -> list[list[float]]:
+    """One vector per input, in input order, or an EmbeddingError naming what was wrong."""
+    try:
+        data = response.json()["data"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise EmbeddingError("Voyage API returned a response without a 'data' list") from exc
+    if not isinstance(data, list):
+        raise EmbeddingError("Voyage API returned a response without a 'data' list")
+    by_index: dict[int, list[float]] = {}
+    for item in data:
+        index = item.get("index") if isinstance(item, dict) else None
+        vector = item.get("embedding") if isinstance(item, dict) else None
+        if not isinstance(index, int) or not isinstance(vector, list):
+            raise EmbeddingError("Voyage API returned a malformed embedding entry")
+        by_index[index] = vector
+    if sorted(by_index) != list(range(expected)):
+        raise EmbeddingError(f"Voyage API returned {len(data)} embeddings for {expected} texts")
+    return [by_index[i] for i in range(expected)]
 
 
 class Dense:
