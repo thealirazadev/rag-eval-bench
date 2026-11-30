@@ -20,7 +20,8 @@ Handler = Callable[[httpx.Request], httpx.Response]
 def voyage(handler: Handler, sleeps: list[float] | None = None) -> VoyageEmbedder:
     embedder = VoyageEmbedder("vk", "voyage-3.5")
     embedder._client = httpx.Client(transport=httpx.MockTransport(handler))
-    embedder._sleep = (sleeps if sleeps is not None else []).append
+    recorded = sleeps if sleeps is not None else []
+    embedder._sleep = lambda seconds: recorded.append(float(seconds))
     return embedder
 
 

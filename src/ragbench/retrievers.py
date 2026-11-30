@@ -8,7 +8,7 @@ import random
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Protocol
 
 import httpx
@@ -165,7 +165,7 @@ class VoyageEmbedder:
         self._model = model
         self._client = httpx.Client(timeout=60, headers={"Authorization": f"Bearer {api_key}"})
         self.max_retries, self.backoff, self.max_backoff = max_retries, backoff, max_backoff
-        self._sleep: Callable[[float], None] = time.sleep
+        self._sleep = time.sleep
         self._random = random.Random()
 
     def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
