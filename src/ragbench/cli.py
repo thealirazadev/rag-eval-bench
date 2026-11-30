@@ -5,23 +5,11 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
-
-import yaml
 
 from ragbench.bench import run, to_markdown
+from ragbench.config import load_config
 from ragbench.data import DatasetError, load_dataset
 from ragbench.retrievers import EmbeddingError
-
-
-def _load_config(path: Path) -> dict[str, Any]:
-    config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    if not isinstance(config, dict):
-        raise ValueError(f"{path}: expected a mapping")
-    for key in ("dataset", "chunkers", "retrievers"):
-        if key not in config:
-            raise ValueError(f"{path}: missing '{key}'")
-    return config
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -33,9 +21,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        config = _load_config(args.config)
-        dataset = load_dataset((args.config.parent / config["dataset"]).resolve())
-        results = run(dataset, config["chunkers"], config["retrievers"], int(config.get("k", 5)))
+        config = load_config(args.config)
+        dataset = load_dataset(config.dataset)
+        results = run(dataset, config.chunkers, config.retrievers, config.k)
     except (ValueError, DatasetError, EmbeddingError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
