@@ -5,7 +5,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import httpx
 
@@ -63,6 +63,18 @@ class Retriever(Protocol):
     def index(self, chunks: Sequence[Chunk]) -> None: ...
 
     def search(self, query: str, k: int) -> list[Chunk]: ...
+
+
+@runtime_checkable
+class PreparesQueries(Protocol):
+    """Optional retriever capability: see every query once before the first search.
+
+    Retrievers that embed queries implement it to embed them in a few batched calls instead of
+    one call per search. The benchmark calls it inside the timed loop, so ms/query still counts
+    the embedding work.
+    """
+
+    def prepare(self, queries: Sequence[str]) -> None: ...
 
 
 class BM25:
@@ -131,6 +143,34 @@ class TrigramEmbedder:
         return [v / norm for v in vector]
 
 
+class CachedEmbedder:
+    """Remembers document embeddings so each distinct chunk text is embedded once per run.
+
+    Retrievers that share an embedder (``dense:voyage`` and ``hybrid:voyage`` over the same
+    chunks) then pay for the corpus once, and repeated texts inside a batch are sent once.
+    Queries pass straight through: every evaluation embeds its own queries inside the timed loop,
+    so ms/query stays comparable across retrievers.
+    """
+
+    def __init__(self, inner: Embedder) -> None:
+        self.inner = inner
+        self.name = inner.name
+        self._documents: dict[str, list[float]] = {}
+
+    def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
+        if kind == "query":
+            return self.inner.embed(texts, kind)
+        missing = list(dict.fromkeys(t for t in texts if t not in self._documents))
+        if missing:
+            vectors = self.inner.embed(missing, kind)
+            if len(vectors) != len(missing):
+                raise EmbeddingError(
+                    f"{self.name} returned {len(vectors)} vectors for {len(missing)} texts"
+                )
+            self._documents.update(zip(missing, vectors, strict=True))
+        return [self._documents[t] for t in texts]
+
+
 class EmbeddingError(Exception):
     """The embedding API could not be reached or refused the request."""
 
@@ -171,13 +211,33 @@ class Dense:
         self.name = f"dense:{embedder.name}"
         self._chunks: list[Chunk] = []
         self._vectors: list[list[float]] = []
+        self._queries: dict[str, list[float]] = {}
 
     def index(self, chunks: Sequence[Chunk]) -> None:
         self._chunks = list(chunks)
         self._vectors = self.embedder.embed([c.text for c in self._chunks], "document")
+        self._queries = {}
+
+    def prepare(self, queries: Sequence[str]) -> None:
+        """Embed every query in batched calls; searches for these texts then reuse the vectors."""
+        pending = list(dict.fromkeys(q for q in queries if q not in self._queries))
+        if pending:
+            vectors = self.embedder.embed(pending, "query")
+            if len(vectors) != len(pending):
+                raise EmbeddingError(
+                    f"{self.embedder.name} returned {len(vectors)} vectors "
+                    f"for {len(pending)} queries"
+                )
+            self._queries.update(zip(pending, vectors, strict=True))
+
+    def _query_vector(self, query: str) -> list[float]:
+        vector = self._queries.get(query)
+        if vector is None:
+            vector = self._queries[query] = self.embedder.embed([query], "query")[0]
+        return vector
 
     def search(self, query: str, k: int) -> list[Chunk]:
-        q = self.embedder.embed([query], "query")[0]
+        q = self._query_vector(query)
         scored = sorted(
             (
                 (sum(a * b for a, b in zip(q, v, strict=True)), i)
@@ -199,6 +259,11 @@ class Hybrid:
     def index(self, chunks: Sequence[Chunk]) -> None:
         for part in self.parts:
             part.index(chunks)
+
+    def prepare(self, queries: Sequence[str]) -> None:
+        for part in self.parts:
+            if isinstance(part, PreparesQueries):
+                part.prepare(queries)
 
     def search(self, query: str, k: int) -> list[Chunk]:
         scores: dict[str, float] = {}

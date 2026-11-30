@@ -14,6 +14,11 @@
   b = 0.75) are explicit.
 - **Deterministic default embedder.** Character trigrams make every run reproducible and free, so
   the test suite and CI need no network. Real embeddings are opt-in through Voyage AI.
+- **Embed once, in batches.** A run shares one cached embedder per name, so `dense:voyage` and
+  `hybrid:voyage` over the same chunks pay for the corpus once. Queries are embedded in one batched
+  call per evaluation (not one request per query, per fetch), inside the timed loop, so ms/query
+  still includes query embedding and stays comparable between retrievers. Query vectors are not
+  shared across evaluations for the same reason.
 - **Strict dataset loading.** A query labeled with an unknown document id is a dataset bug that
   would silently lower recall; the loader fails instead.
 - **Bootstrap intervals, not p-values.** A seeded bootstrap over queries needs no distribution
