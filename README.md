@@ -84,6 +84,10 @@ chunkers:
 retrievers: [bm25, dense:voyage, hybrid:voyage]
 ```
 
+The whole config is checked before anything runs: an unknown key or chunker setting, a
+non-integer size, a duplicate name, a `k` below 1, or a missing `VOYAGE_API_KEY` fails at once
+and names the entry, instead of surfacing after the configurations listed before it have run.
+
 ## Development
 
 ```sh

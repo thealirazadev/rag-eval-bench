@@ -68,12 +68,34 @@ def paragraphs(max_words: int = 200) -> Chunker:
     return chunk
 
 
+_SETTINGS: dict[str, dict[str, int]] = {
+    "document": {},
+    "fixed": {"size": 100, "overlap": 0},
+    "paragraph": {"max_words": 200},
+}
+
+
+def _int_setting(spec: dict[str, object], kind: str, key: str) -> int:
+    value = spec.get(key, _SETTINGS[kind][key])
+    # bool is an int subclass; "size: yes" is a typo, not 1.
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{kind} chunker: {key!r} must be an integer, got {value!r}")
+    return value
+
+
 def build_chunker(spec: dict[str, object]) -> Chunker:
+    """Build a chunker from a config entry, rejecting unknown types, keys, and non-integers."""
     kind = spec.get("type", "document")
-    if kind == "document":
-        return whole_document()
+    if not isinstance(kind, str) or kind not in _SETTINGS:
+        raise ValueError(f"unknown chunker type {kind!r}")
+    unknown = set(spec) - {"name", "type", *_SETTINGS[kind]}
+    if unknown:
+        raise ValueError(f"{kind} chunker: unknown settings {sorted(unknown)}")
     if kind == "fixed":
-        return fixed_words(int(str(spec.get("size", 100))), int(str(spec.get("overlap", 0))))
+        return fixed_words(_int_setting(spec, kind, "size"), _int_setting(spec, kind, "overlap"))
     if kind == "paragraph":
-        return paragraphs(int(str(spec.get("max_words", 200))))
-    raise ValueError(f"unknown chunker type {kind!r}")
+        max_words = _int_setting(spec, kind, "max_words")
+        if max_words <= 0:
+            raise ValueError("paragraph chunker: 'max_words' must be positive")
+        return paragraphs(max_words)
+    return whole_document()
