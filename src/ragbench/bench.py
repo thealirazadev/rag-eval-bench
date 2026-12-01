@@ -34,11 +34,17 @@ class Result:
     # True when the paired difference from the best nDCG is not clearly different from zero.
     ties_best: bool = False
     per_query_ndcg: tuple[float, ...] = field(default=(), repr=False)
+    recall_ci: tuple[float, float] = (0.0, 0.0)
+    mrr_ci: tuple[float, float] = (0.0, 0.0)
+    per_query_recall: tuple[float, ...] = field(default=(), repr=False)
+    per_query_mrr: tuple[float, ...] = field(default=(), repr=False)
 
     def as_dict(self) -> dict[str, object]:
         data = asdict(self)
-        data.pop("per_query_ndcg")
-        data["ndcg_ci"] = list(self.ndcg_ci)
+        for name in ("per_query_recall", "per_query_mrr", "per_query_ndcg"):
+            data.pop(name)
+        for name in ("recall_ci", "mrr_ci", "ndcg_ci"):
+            data[name] = list(data[name])
         return data
 
 
@@ -78,6 +84,8 @@ class Scores:
     ndcg: float
     ms_per_query: float
     per_query_ndcg: tuple[float, ...]
+    per_query_recall: tuple[float, ...] = ()
+    per_query_mrr: tuple[float, ...] = ()
 
 
 def top_documents(retriever: Retriever, query: str, k: int, total_chunks: int) -> list[str]:
@@ -97,17 +105,27 @@ def top_documents(retriever: Retriever, query: str, k: int, total_chunks: int) -
 def evaluate(dataset: Dataset, chunker: Chunker, retriever: Retriever, k: int) -> Scores:
     chunks = chunker(dataset.documents)
     retriever.index(chunks)
-    recall = mrr = 0.0
+    recalls: list[float] = []
+    mrrs: list[float] = []
     ndcgs: list[float] = []
     started = time.perf_counter()
     for query in dataset.queries:
         ranked = top_documents(retriever, query.text, k, len(chunks))
-        recall += recall_at_k(ranked, query.relevant, k)
-        mrr += mrr_at_k(ranked, query.relevant, k)
+        recalls.append(recall_at_k(ranked, query.relevant, k))
+        mrrs.append(mrr_at_k(ranked, query.relevant, k))
         ndcgs.append(ndcg_at_k(ranked, query.relevant, k))
     elapsed_ms = (time.perf_counter() - started) * 1000
     n = len(dataset.queries) or 1
-    return Scores(len(chunks), recall / n, mrr / n, sum(ndcgs) / n, elapsed_ms / n, tuple(ndcgs))
+    return Scores(
+        len(chunks),
+        sum(recalls) / n,
+        sum(mrrs) / n,
+        sum(ndcgs) / n,
+        elapsed_ms / n,
+        tuple(ndcgs),
+        per_query_recall=tuple(recalls),
+        per_query_mrr=tuple(mrrs),
+    )
 
 
 def run(
@@ -134,6 +152,10 @@ def run(
                     k,
                     confidence_interval(s.per_query_ndcg),
                     per_query_ndcg=s.per_query_ndcg,
+                    recall_ci=confidence_interval(s.per_query_recall),
+                    mrr_ci=confidence_interval(s.per_query_mrr),
+                    per_query_recall=s.per_query_recall,
+                    per_query_mrr=s.per_query_mrr,
                 )
             )
     return _mark_ties(results)
@@ -151,19 +173,23 @@ def _mark_ties(results: list[Result]) -> list[Result]:
     return marked
 
 
+def _with_interval(value: float, interval: tuple[float, float]) -> str:
+    low, high = interval
+    return f"{value:.3f} ({low:.3f}-{high:.3f})"
+
+
 def to_markdown(results: Sequence[Result]) -> str:
     k = results[0].k if results else 5
     lines = [
-        f"| chunking | retriever | chunks | recall@{k} | MRR@{k} | nDCG@{k} | nDCG 95% CI "
-        "| vs best | ms/query |",
-        "|---|---|---:|---:|---:|---:|---|---|---:|",
+        f"| chunking | retriever | chunks | recall@{k} (95% CI) | MRR@{k} (95% CI) "
+        f"| nDCG@{k} (95% CI) | vs best | ms/query |",
+        "|---|---|---:|---:|---:|---:|---|---:|",
     ]
     for r in sorted(results, key=lambda r: (-r.ndcg, r.chunker, r.retriever)):
-        low, high = r.ndcg_ci
         lines.append(
-            f"| {r.chunker} | {r.retriever} | {r.chunks} | {r.recall:.3f} | {r.mrr:.3f} | "
-            f"{r.ndcg:.3f} | {low:.3f}-{high:.3f} | {'tie' if r.ties_best else 'worse'} | "
-            f"{r.ms_per_query:.2f} |"
+            f"| {r.chunker} | {r.retriever} | {r.chunks} | {_with_interval(r.recall, r.recall_ci)} "
+            f"| {_with_interval(r.mrr, r.mrr_ci)} | {_with_interval(r.ndcg, r.ndcg_ci)} "
+            f"| {'tie' if r.ties_best else 'worse'} | {r.ms_per_query:.2f} |"
         )
     lines.append(
         "\n'tie': the paired 95% bootstrap interval of the nDCG difference from the best "
