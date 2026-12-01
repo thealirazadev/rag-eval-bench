@@ -3,6 +3,7 @@
 import datetime
 import email.utils
 import hashlib
+import heapq
 import math
 import random
 import re
@@ -75,32 +76,49 @@ class BM25:
     def __init__(self, k1: float = 1.5, b: float = 0.75) -> None:
         self.k1, self.b = k1, b
         self._chunks: list[Chunk] = []
-        self._tfs: list[Counter[str]] = []
+        # term -> [(chunk index, term frequency)], so a search touches only matching chunks.
+        self._postings: dict[str, list[tuple[int, int]]] = {}
         self._idf: dict[str, float] = {}
-        self._avg_len = 0.0
+        # Per-chunk length normaliser k1 * (1 - b + b * length / avg_len), computed once.
+        self._norms: list[float] = []
 
     def index(self, chunks: Sequence[Chunk]) -> None:
         self._chunks = list(chunks)
-        self._tfs = [Counter(tokenize(c.text)) for c in self._chunks]
-        n = len(self._tfs)
-        df: Counter[str] = Counter(term for tf in self._tfs for term in tf)
-        self._idf = {t: math.log(1 + (n - f + 0.5) / (f + 0.5)) for t, f in df.items()}
-        self._avg_len = sum(sum(tf.values()) for tf in self._tfs) / max(n, 1)
+        tfs = [Counter(tokenize(c.text)) for c in self._chunks]
+        lengths = [sum(tf.values()) for tf in tfs]
+        n = len(tfs)
+        avg_len = sum(lengths) / max(n, 1)
+        self._postings = {}
+        for i, tf in enumerate(tfs):
+            for term, count in tf.items():
+                self._postings.setdefault(term, []).append((i, count))
+        self._idf = {
+            t: math.log(1 + (n - len(p) + 0.5) / (len(p) + 0.5)) for t, p in self._postings.items()
+        }
+        self._norms = [
+            self.k1 * (1 - self.b + self.b * length / (avg_len or 1)) for length in lengths
+        ]
 
     def search(self, query: str, k: int) -> list[Chunk]:
-        terms = tokenize(query)
-        scores = []
-        for i, tf in enumerate(self._tfs):
-            length = sum(tf.values())
-            score = 0.0
-            for t in terms:
-                if t in tf:
-                    norm = tf[t] + self.k1 * (1 - self.b + self.b * length / (self._avg_len or 1))
-                    score += self._idf[t] * tf[t] * (self.k1 + 1) / norm
-            if score > 0:
-                scores.append((score, i))
-        scores.sort(key=lambda pair: (-pair[0], pair[1]))
-        return [self._chunks[i] for _, i in scores[:k]]
+        scores: dict[int, float] = {}
+        # Query terms in order, repeats included, so each chunk's sum adds up exactly as a
+        # full scan would.
+        for t in tokenize(query):
+            idf = self._idf.get(t)
+            if idf is None:
+                continue
+            for i, tf in self._postings[t]:
+                gain = idf * tf * (self.k1 + 1) / (tf + self._norms[i])
+                scores[i] = scores.get(i, 0.0) + gain
+        top = heapq.nsmallest(
+            k, ((score, i) for i, score in scores.items() if score > 0), key=_best_first
+        )
+        return [self._chunks[i] for _, i in top]
+
+
+def _best_first(pair: tuple[float, int]) -> tuple[float, int]:
+    """Sort key: highest score first, then lowest chunk index, for a stable ranking."""
+    return -pair[0], pair[1]
 
 
 class Embedder(Protocol):
