@@ -9,6 +9,7 @@ from pathlib import Path
 from ragbench.bench import run, to_markdown
 from ragbench.config import load_config
 from ragbench.data import DatasetError, load_dataset
+from ragbench.report import build_report
 from ragbench.retrievers import EmbeddingError
 
 
@@ -35,7 +36,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(to_markdown(results))
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps([r.as_dict() for r in results], indent=2) + "\n")
+        report = build_report(dataset, results)
+        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0
 
 

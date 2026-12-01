@@ -124,7 +124,9 @@ def test_cli_prints_a_table_and_writes_json(
 
     assert main(["run", str(ROOT / "bench.yaml"), "--json", str(out)]) == 0
     assert "recall@3" in capsys.readouterr().out
-    assert len(json.loads(out.read_text())) == 9
+    report = json.loads(out.read_text(encoding="utf-8"))
+    assert len(report["results"]) == 9
+    assert len(report["query_ids"]) == 20
 
 
 def test_cli_reports_config_errors(tmp_path: Path) -> None:

@@ -24,6 +24,12 @@ uv sync
 uv run ragbench run bench.yaml --json results/help-center.json
 ```
 
+The JSON report keeps what a later comparison needs: the dataset's content fingerprint (SHA-256
+over document ids, titles, texts, and query labels, with separate hashes for the corpus and the
+queries), the query ids in order, and each configuration's per-query recall, MRR, and nDCG in
+that order, next to the means and their intervals. Two reports with the same fingerprint scored
+the same data, so their per-query scores can be compared query by query.
+
 ## Results on the bundled dataset
 
 `data/help-center` is a small, fictional software help center: 14 multi-paragraph articles and
