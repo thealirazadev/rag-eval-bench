@@ -1,8 +1,10 @@
+import random
+
 import pytest
 
 from ragbench.bench import Result, _mark_ties, run, to_markdown
 from ragbench.data import Dataset, Document, Query
-from ragbench.stats import confidence_interval, paired_difference_interval
+from ragbench.stats import confidence_interval, paired_difference_interval, ties_with_best
 
 
 def test_interval_brackets_the_mean_and_is_reproducible() -> None:
@@ -68,3 +70,52 @@ def test_a_lower_level_gives_a_narrower_interval_inside_the_wider_one() -> None:
 
     assert wide_low <= narrow_low <= narrow_high <= wide_high
     assert narrow_high - narrow_low < wide_high - wide_low
+
+
+def equal_configurations(seed: int, configs: int = 9, queries: int = 40) -> list[list[float]]:
+    """Per-query scores for configurations that are all equally good in expectation."""
+    rng = random.Random(seed)
+    difficulty = [rng.random() for _ in range(queries)]
+    return [
+        [min(1.0, max(0.0, d + rng.gauss(0, 0.25))) for d in difficulty] for _ in range(configs)
+    ]
+
+
+def flagged_by_pairwise_intervals(columns: list[list[float]]) -> int:
+    """How many configurations a separate 95% interval against the best would call worse."""
+    best = max(columns, key=sum)
+    worse = 0
+    for column in columns:
+        low, high = paired_difference_interval(best, column, resamples=500)
+        worse += not low <= 0 <= high
+    return worse
+
+
+def test_equal_configurations_are_not_called_worse_by_chance() -> None:
+    trials = [equal_configurations(seed) for seed in range(30)]
+
+    # Separate intervals against the observed best call some equal configuration worse in
+    # most runs; the simultaneous bound keeps that to about one run in twenty.
+    pairwise_false = sum(flagged_by_pairwise_intervals(columns) > 0 for columns in trials)
+    joint_false = sum(not all(ties_with_best(columns, resamples=500)) for columns in trials)
+    assert pairwise_false >= 10
+    assert joint_false <= 3
+
+
+def test_a_clearly_worse_configuration_is_still_flagged_among_many() -> None:
+    columns = equal_configurations(seed=7, configs=6)
+    columns.append([max(0.0, score - 0.5) for score in columns[0]])
+
+    ties = ties_with_best(columns)
+    assert ties[:6] == [True] * 6
+    assert ties[6] is False
+
+
+def test_ties_with_best_edge_cases() -> None:
+    assert ties_with_best([]) == []
+    assert ties_with_best([[0.2, 0.4]]) == [True]
+    assert ties_with_best([[], []]) == [True, True]
+    assert ties_with_best([[1.0, 0.0], [1.0, 0.0]]) == [True, True]
+    assert ties_with_best([[1.0] * 30, [0.0] * 30]) == [True, False]
+    with pytest.raises(ValueError):
+        ties_with_best([[1.0], [1.0, 0.0]])

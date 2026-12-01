@@ -20,5 +20,11 @@
   assumptions or dependencies, reproduces exactly, and answers the practical question: could the
   gap between two configurations be noise? Comparisons are paired (same queries), which is far
   more sensitive than overlapping two unpaired intervals.
+- **One bound for the whole "vs best" column.** Testing each row against the observed best at
+  95% runs one test per row and favours whichever row won by luck: with nine equally good
+  configurations, about two runs in three marked one of them worse. The table instead uses the
+  95% quantile of the largest resampled shift between any two configurations, which keeps that
+  rate at 5% for any number of rows. It flags fewer real but small gaps; more queries fix that,
+  a looser test does not.
 - **BEIR as the second dataset format.** It is the common format for public IR benchmarks, so a
   user can test on hundreds of real queries without writing a converter.

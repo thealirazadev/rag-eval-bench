@@ -4,6 +4,7 @@ Small query sets make close configurations indistinguishable; resampling queries
 of a gap is noise. Seeded, so a run reproduces exactly.
 """
 
+import math
 import random
 from collections.abc import Sequence
 
@@ -43,6 +44,48 @@ def confidence_interval(
     if not scores:
         return 0.0, 0.0
     return _interval(_resampled_means([scores], resamples, seed), level)
+
+
+def ties_with_best(
+    columns: Sequence[Sequence[float]],
+    level: float = 0.95,
+    resamples: int = RESAMPLES,
+    seed: int = SEED,
+) -> list[bool]:
+    """For each configuration, whether the queries cannot tell it apart from the best one.
+
+    ``columns`` holds one list of per-query scores per configuration, all over the same queries.
+    Comparing every configuration with the observed best at a 95% level each runs many tests at
+    once, and picking the best from the same data favours it further, so with a handful of equal
+    configurations some are usually flagged as worse by chance alone. This uses one simultaneous
+    bound instead: each resample of the queries measures how far any pairwise gap moved from the
+    observed gap (the largest minus the smallest shift of a configuration's mean), and a
+    configuration is worse only when its gap to the best exceeds the ``level`` quantile of that
+    movement. The chance of calling any equal configuration worse is then at most ``1 - level``,
+    however many configurations there are and whichever one came out on top.
+    """
+    if not columns:
+        return []
+    n = len(columns[0])
+    if any(len(column) != n for column in columns):
+        raise ValueError("paired scores must cover the same queries")
+    if n == 0:
+        return [True] * len(columns)
+    observed = [_mean(column) for column in columns]
+    rng = random.Random(seed)
+    spreads = []
+    for _ in range(resamples):
+        picks = [rng.randrange(n) for _ in range(n)]
+        shifts = [
+            _mean([column[i] for i in picks]) - mean
+            for column, mean in zip(columns, observed, strict=True)
+        ]
+        spreads.append(max(shifts) - min(shifts))
+    spreads.sort()
+    bound = spreads[min(math.ceil(level * resamples), resamples) - 1]
+    best = max(observed)
+    # A small tolerance keeps exact ties (zero gap and zero bound up to rounding) as ties.
+    return [best - mean <= bound + 1e-12 for mean in observed]
 
 
 def paired_difference_interval(

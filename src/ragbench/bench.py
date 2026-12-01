@@ -17,7 +17,7 @@ from ragbench.retrievers import (
     TrigramEmbedder,
     VoyageEmbedder,
 )
-from ragbench.stats import confidence_interval, paired_difference_interval
+from ragbench.stats import confidence_interval, ties_with_best
 
 
 @dataclass(frozen=True)
@@ -140,15 +140,13 @@ def run(
 
 
 def _mark_ties(results: list[Result]) -> list[Result]:
-    """Flag configurations whose nDCG is not clearly below the best one on the same queries."""
-    if not results:
-        return results
-    best = max(results, key=lambda r: r.ndcg)
-    marked = []
-    for r in results:
-        low, high = paired_difference_interval(best.per_query_ndcg, r.per_query_ndcg)
-        marked.append(replace(r, ties_best=r is best or low <= 0.0 <= high))
-    return marked
+    """Flag configurations the queries cannot separate from the best one.
+
+    All configurations are judged together with one simultaneous bound, so the chance that any
+    of them is called worse by noise alone stays at 5% however many are compared.
+    """
+    ties = ties_with_best([r.per_query_ndcg for r in results])
+    return [replace(r, ties_best=tie) for r, tie in zip(results, ties, strict=True)]
 
 
 def to_markdown(results: Sequence[Result]) -> str:
@@ -166,7 +164,8 @@ def to_markdown(results: Sequence[Result]) -> str:
             f"{r.ms_per_query:.2f} |"
         )
     lines.append(
-        "\n'tie': the paired 95% bootstrap interval of the nDCG difference from the best "
-        "configuration includes zero, so these queries cannot separate them."
+        "\n'tie': these queries cannot separate it from the best configuration. 'worse': its "
+        "nDCG gap to the best is larger than noise explains, judged with one 95% bootstrap "
+        "bound for all rows together (at most a 5% chance that any row is wrongly marked worse)."
     )
     return "\n".join(lines)

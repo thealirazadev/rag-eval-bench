@@ -40,8 +40,9 @@ embedder (k = 3):
 | whole-document | dense:trigram | 14 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 0.79 |
 
 Every interval is a seeded bootstrap over queries (2,000 resamples). "vs best" compares each
-configuration with the top one on the same queries: "tie" means the paired 95% interval of the
-nDCG difference includes zero.
+configuration with the top one on the same queries, all rows judged together: "worse" means the
+nDCG gap is larger than one simultaneous 95% bootstrap bound, so the chance that any equal
+configuration is marked worse by noise stays at 5% no matter how many rows the table has.
 
 What this shows, and what it does not:
 
