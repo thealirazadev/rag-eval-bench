@@ -200,11 +200,6 @@ def _with_interval(value: float, interval: tuple[float, float]) -> str:
     return f"{value:.3f} ({low:.3f}-{high:.3f})"
 
 
-def _with_interval(value: float, interval: tuple[float, float]) -> str:
-    low, high = interval
-    return f"{value:.3f} ({low:.3f}-{high:.3f})"
-
-
 def to_markdown(results: Sequence[Result]) -> str:
     k = results[0].k if results else 5
     lines = [
