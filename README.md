@@ -13,6 +13,9 @@ of intuition.
   `VOYAGE_API_KEY` set.
 - **Metrics at the document level:** a document's rank is the rank of its first chunk, so splitting
   a document into many chunks cannot crowd the top k and inflate scores.
+- **Ties scored fairly:** when a retriever reports equal scores (hybrid fusion often does), tied
+  documents count at their expected position instead of in id order, so renaming documents
+  cannot change a score.
 
 ## Quick start
 
@@ -32,8 +35,8 @@ embedder (k = 3):
 | paragraph | bm25 | 17 | 0.950 | 0.950 | 0.950 | 0.850-1.000 | tie | 0.02 |
 | whole-document | bm25 | 14 | 0.950 | 0.950 | 0.950 | 0.850-1.000 | tie | 0.04 |
 | paragraph | hybrid:trigram | 17 | 0.950 | 0.950 | 0.946 | 0.842-1.000 | tie | 0.93 |
+| whole-document | hybrid:trigram | 14 | 0.950 | 0.938 | 0.941 | 0.832-1.000 | tie | 0.79 |
 | fixed-20-overlap-5 | hybrid:trigram | 36 | 0.950 | 0.925 | 0.932 | 0.813-1.000 | tie | 1.87 |
-| whole-document | hybrid:trigram | 14 | 0.950 | 0.925 | 0.932 | 0.813-1.000 | tie | 0.79 |
 | fixed-20-overlap-5 | bm25 | 36 | 0.950 | 0.900 | 0.913 | 0.795-1.000 | tie | 0.03 |
 | fixed-20-overlap-5 | dense:trigram | 36 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 1.82 |
 | paragraph | dense:trigram | 17 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 0.90 |
