@@ -17,9 +17,11 @@ from ragbench.metrics import (
 )
 from ragbench.retrievers import (
     BM25,
+    CachedEmbedder,
     Dense,
     Embedder,
     Hybrid,
+    PreparesQueries,
     Retriever,
     ScoredRetriever,
     TrigramEmbedder,
@@ -68,20 +70,38 @@ def make_embedder(name: str) -> Embedder:
     raise ValueError(f"unknown embedder {name!r}")
 
 
-def make_retriever(spec: str) -> Callable[[], Retriever]:
-    """Specs: ``bm25``, ``dense:<embedder>``, or ``hybrid:<embedder>`` (BM25 plus dense)."""
+def make_retriever(
+    spec: str, embedder_factory: Callable[[str], Embedder] = make_embedder
+) -> Callable[[], Retriever]:
+    """Specs: ``bm25``, ``dense:<embedder>``, or ``hybrid:<embedder>`` (BM25 plus dense).
+
+    ``embedder_factory`` turns an embedder name into an embedder; ``run`` passes one that shares
+    a cached embedder between every retriever using the same name.
+    """
 
     def build() -> Retriever:
         if spec == "bm25":
             return BM25()
         kind, _, embedder = spec.partition(":")
         if kind == "dense":
-            return Dense(make_embedder(embedder or "trigram"))
+            return Dense(embedder_factory(embedder or "trigram"))
         if kind == "hybrid":
-            return Hybrid([BM25(), Dense(make_embedder(embedder or "trigram"))])
+            return Hybrid([BM25(), Dense(embedder_factory(embedder or "trigram"))])
         raise ValueError(f"unknown retriever {spec!r}")
 
     return build
+
+
+def shared_embedders() -> Callable[[str], Embedder]:
+    """An embedder factory that builds each named embedder once and caches its documents."""
+    built: dict[str, Embedder] = {}
+
+    def factory(name: str) -> Embedder:
+        if name not in built:
+            built[name] = CachedEmbedder(make_embedder(name))
+        return built[name]
+
+    return factory
 
 
 @dataclass(frozen=True)
@@ -133,6 +153,8 @@ def evaluate(dataset: Dataset, chunker: Chunker, retriever: Retriever, k: int) -
     mrrs: list[float] = []
     ndcgs: list[float] = []
     started = time.perf_counter()
+    if isinstance(retriever, PreparesQueries):
+        retriever.prepare([query.text for query in dataset.queries])
     for query in dataset.queries:
         ranked = top_documents(retriever, query.text, k, len(chunks))
         recalls.append(recall_at_k(ranked, query.relevant, k))
@@ -159,11 +181,12 @@ def run(
     k: int = 5,
 ) -> list[Result]:
     results = []
+    embedders = shared_embedders()
     for chunk_spec in chunkers:
         chunker = build_chunker(chunk_spec)
         label = str(chunk_spec.get("name") or chunk_spec.get("type", "document"))
         for spec in retrievers:
-            s = evaluate(dataset, chunker, make_retriever(spec)(), k)
+            s = evaluate(dataset, chunker, make_retriever(spec, embedders)(), k)
             results.append(
                 Result(
                     label,
