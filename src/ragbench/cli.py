@@ -1,4 +1,4 @@
-"""Command line: ``ragbench run bench.yaml`` prints a results table and can write JSON."""
+"""Command line: ``ragbench run bench.yaml`` benchmarks; ``ragbench compare`` pairs two runs."""
 
 import argparse
 import json
@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ragbench.bench import run, to_markdown
+from ragbench.compare import METRICS, ReportError, compare, load_report
+from ragbench.compare import to_markdown as comparison_markdown
 from ragbench.config import load_config
 from ragbench.data import DatasetError, load_dataset
 from ragbench.report import build_report
@@ -19,7 +21,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_cmd = sub.add_parser("run", help="run a benchmark config")
     run_cmd.add_argument("config", type=Path)
     run_cmd.add_argument("--json", type=Path, help="also write results to this JSON file")
+    compare_cmd = sub.add_parser("compare", help="compare two --json reports of the same data")
+    compare_cmd.add_argument("base", type=Path)
+    compare_cmd.add_argument("new", type=Path)
+    compare_cmd.add_argument("--metric", choices=list(METRICS), default="ndcg")
+    compare_cmd.add_argument(
+        "--fail-on-worse", action="store_true", help="exit 1 if any configuration got worse"
+    )
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        return _compare(args.base, args.new, args.metric, args.fail_on_worse)
 
     try:
         config = load_config(args.config)
@@ -39,6 +50,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = build_report(dataset, results)
         args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return 0
+
+
+def _compare(base: Path, new: Path, metric: str, fail_on_worse: bool) -> int:
+    try:
+        comparison = compare(load_report(base), load_report(new), metric)
+    except ReportError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(comparison_markdown(comparison))
+    worse = any(change.verdict == "worse" for change in comparison.changes)
+    return 1 if fail_on_worse and worse else 0
 
 
 if __name__ == "__main__":
