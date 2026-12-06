@@ -101,3 +101,39 @@ def paired_difference_interval(
     if not a:
         return 0.0, 0.0
     return _interval(_resampled_means([a, b], resamples, seed), level)
+
+
+def simultaneous_change_bound(
+    differences: Sequence[Sequence[float]],
+    level: float = 0.95,
+    resamples: int = RESAMPLES,
+    seed: int = SEED,
+) -> float:
+    """Half-width of intervals that cover every configuration's mean change at once.
+
+    ``differences`` holds one list of per-query changes (new minus base) per configuration, all
+    over the same queries. Each resample measures the largest distance any configuration's mean
+    change moved from its observed value; the ``level`` quantile of that distance is a bound that
+    holds for all configurations together, so comparing many of them does not raise the chance
+    of calling an unchanged one better or worse.
+    """
+    if not differences:
+        return 0.0
+    n = len(differences[0])
+    if any(len(column) != n for column in differences):
+        raise ValueError("paired scores must cover the same queries")
+    if n == 0:
+        return 0.0
+    observed = [_mean(column) for column in differences]
+    rng = random.Random(seed)
+    widest = []
+    for _ in range(resamples):
+        picks = [rng.randrange(n) for _ in range(n)]
+        widest.append(
+            max(
+                abs(_mean([column[i] for i in picks]) - mean)
+                for column, mean in zip(differences, observed, strict=True)
+            )
+        )
+    widest.sort()
+    return widest[min(math.ceil(level * resamples), resamples) - 1]

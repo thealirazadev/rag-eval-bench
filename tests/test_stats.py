@@ -4,7 +4,12 @@ import pytest
 
 from ragbench.bench import Result, _mark_ties, run, to_markdown
 from ragbench.data import Dataset, Document, Query
-from ragbench.stats import confidence_interval, paired_difference_interval, ties_with_best
+from ragbench.stats import (
+    confidence_interval,
+    paired_difference_interval,
+    simultaneous_change_bound,
+    ties_with_best,
+)
 
 
 def test_interval_brackets_the_mean_and_is_reproducible() -> None:
@@ -119,3 +124,32 @@ def test_ties_with_best_edge_cases() -> None:
     assert ties_with_best([[1.0] * 30, [0.0] * 30]) == [True, False]
     with pytest.raises(ValueError):
         ties_with_best([[1.0], [1.0, 0.0]])
+
+
+def test_simultaneous_change_bound_covers_real_changes_and_not_noise() -> None:
+    rng = random.Random(1)
+    noise = [[rng.uniform(-0.2, 0.2) for _ in range(200)] for _ in range(8)]
+    shifted = [value + 0.3 for value in noise[0]]
+
+    bound = simultaneous_change_bound([*noise, shifted])
+
+    assert 0 < bound < 0.1
+    assert all(abs(sum(column) / 200) <= bound for column in noise)
+    assert sum(shifted) / 200 - bound > 0
+
+
+def test_simultaneous_change_bound_widens_with_more_configurations() -> None:
+    rng = random.Random(2)
+    columns = [[rng.uniform(-1, 1) for _ in range(50)] for _ in range(5)]
+
+    widths = [simultaneous_change_bound(columns[:count]) for count in range(1, 6)]
+
+    assert widths == sorted(widths) and widths[-1] > widths[0]
+
+
+def test_simultaneous_change_bound_edges() -> None:
+    assert simultaneous_change_bound([]) == 0.0
+    assert simultaneous_change_bound([[], []]) == 0.0
+    assert simultaneous_change_bound([[0.0, 0.0]]) == 0.0
+    with pytest.raises(ValueError):
+        simultaneous_change_bound([[1.0], [1.0, 0.0]])
