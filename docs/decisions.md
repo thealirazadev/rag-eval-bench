@@ -33,3 +33,8 @@
   a looser test does not.
 - **BEIR as the second dataset format.** It is the common format for public IR benchmarks, so a
   user can test on hundreds of real queries without writing a converter.
+- **Compare saved runs on the queries, not on their means.** `ragbench compare` pairs each
+  configuration's per-query scores from two reports and refuses reports whose corpus or labels
+  differ, because a change in the data would read as a change in retrieval. It uses the same idea
+  as "vs best": one bound for all rows, the 95% quantile of the largest resampled shift of any
+  row's mean change, so the verdicts stay honest when many configurations are compared at once.

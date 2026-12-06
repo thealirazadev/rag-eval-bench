@@ -30,6 +30,28 @@ queries), the query ids in order, and each configuration's per-query recall, MRR
 that order, next to the means and their intervals. Two reports with the same fingerprint scored
 the same data, so their per-query scores can be compared query by query.
 
+## Compare two runs
+
+Changed a chunker setting, the corpus wording, or an embedding model? Save a report before and
+after, then pair them:
+
+```sh
+uv run ragbench compare results/before.json results/after.json --fail-on-worse
+```
+
+Configurations are matched by chunker and retriever name and judged on the same queries:
+
+| chunking | retriever | base nDCG@3 | new nDCG@3 | change (95% bound) | verdict |
+|---|---|---:|---:|---:|---|
+| paragraph | bm25 | 0.950 | 0.888 | -0.062 (±0.075) | no clear change |
+| whole-document | bm25 | 0.950 | 0.950 | +0.000 (±0.075) | no clear change |
+
+One simultaneous 95% bound covers every row, so an unchanged configuration is called better or
+worse by chance at most 5% of the time however many rows there are. `--metric` picks `ndcg`
+(default), `mrr`, or `recall`. Reports of different documents, labels, or query order are refused
+instead of compared, and `--fail-on-worse` exits 1 when any configuration got clearly worse, which
+makes the command usable as a CI gate on a labeled set.
+
 ## Results on the bundled dataset
 
 `data/help-center` is a small, fictional software help center: 14 multi-paragraph articles and
