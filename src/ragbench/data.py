@@ -197,5 +197,8 @@ def load_dataset(directory: Path) -> Dataset:
                 grades=_grades(relevant),
             )
         )
+    if not queries:
+        # Every score would be a meaningless 0.000 ("tie") instead of an error.
+        raise DatasetError(f"{queries_path}: no queries")
     _check_unique_queries(tuple(queries), queries_path)
     return Dataset(name=directory.name, documents=documents, queries=tuple(queries))

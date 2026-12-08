@@ -31,6 +31,7 @@ GOOD_QUERY = {"id": "q", "text": "alpha", "relevant": ["a"]}
         ([GOOD_DOC], [{"text": "x", "relevant": ["a"]}], r"queries\.jsonl:1: 'id'"),
         ([GOOD_DOC], [{"id": "q", "text": "x", "relevant": [["a"]]}], "must list document"),
         ([GOOD_DOC], [{"id": "q", "text": "x", "relevant": "a"}], "non-empty list"),
+        ([GOOD_DOC], [], r"queries\.jsonl: no queries"),
     ],
 )
 def test_malformed_rows_are_dataset_errors_with_their_line(
