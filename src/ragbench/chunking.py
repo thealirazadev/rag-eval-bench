@@ -43,26 +43,37 @@ def fixed_words(size: int, overlap: int = 0) -> Chunker:
 
 
 def paragraphs(max_words: int = 200) -> Chunker:
-    """One chunk per paragraph, merging short neighbours up to ``max_words``."""
+    """One chunk per paragraph, merging short neighbours up to ``max_words``.
+
+    A paragraph longer than ``max_words`` is cut into consecutive windows of ``max_words``
+    words, so no chunk goes over the limit; its last window packs with the paragraphs after
+    it like any short paragraph.
+    """
 
     def chunk(documents: Iterable[Document]) -> list[Chunk]:
-        chunks = []
+        chunks: list[Chunk] = []
         for doc in documents:
+            groups: list[list[str]] = []
             current: list[str] = []
-            n = 0
             for para in (p.strip() for p in re.split(r"\n\s*\n", doc.text)):
                 if not para:
                     continue
                 if current and len(" ".join([*current, para]).split()) > max_words:
-                    chunks.append(
-                        Chunk(f"{doc.id}#{n}", doc.id, f"{doc.title}\n" + "\n\n".join(current))
-                    )
-                    current, n = [], n + 1
+                    groups.append(current)
+                    current = []
+                words = para.split()
+                if len(words) > max_words:
+                    while len(words) > max_words:
+                        groups.append([" ".join(words[:max_words])])
+                        words = words[max_words:]
+                    para = " ".join(words)
                 current.append(para)
             if current:
-                chunks.append(
-                    Chunk(f"{doc.id}#{n}", doc.id, f"{doc.title}\n" + "\n\n".join(current))
-                )
+                groups.append(current)
+            chunks.extend(
+                Chunk(f"{doc.id}#{n}", doc.id, f"{doc.title}\n" + "\n\n".join(group))
+                for n, group in enumerate(groups)
+            )
         return chunks
 
     return chunk

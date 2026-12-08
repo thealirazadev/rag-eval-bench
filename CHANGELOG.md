@@ -17,6 +17,10 @@
   a part scores equally (duplicate passages, or several chunks the trigram embedder scores 0)
   each get the reciprocal rank they would get on average if the tie were broken at random, so
   reordering the corpus cannot change hybrid scores either. The bundled results are unchanged.
+- The paragraph chunker now splits a paragraph longer than `max_words` into windows of
+  `max_words` words. Before, such a paragraph became one chunk over the limit, so a document
+  with long paragraphs was chunked coarser than configured. Reports of datasets with
+  paragraphs over the limit will change; the bundled results are unchanged.
 
 ## 0.2.0 - 2026-11-09
 

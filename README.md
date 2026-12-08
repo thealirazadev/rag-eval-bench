@@ -5,7 +5,8 @@ retriever over a labeled dataset and reports recall@k, MRR@k, and nDCG@k, so cho
 chunks or fixed windows?" and "is hybrid search worth it here?" get answered with numbers instead
 of intuition.
 
-- **Chunkers:** whole document, fixed word windows with overlap, paragraph packing.
+- **Chunkers:** whole document, fixed word windows with overlap, paragraph packing (short
+  paragraphs merge up to `max_words`; a longer paragraph is split into `max_words` windows).
 - **Retrievers:** BM25 (implemented here, no dependencies), dense (cosine over embeddings), and
   hybrid (reciprocal rank fusion of BM25 and dense).
 - **Embedders:** a deterministic character-trigram embedder for offline, reproducible runs, or

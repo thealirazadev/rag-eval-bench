@@ -58,6 +58,18 @@ def test_paragraphs_merge_short_neighbours_up_to_the_limit() -> None:
     ]
 
 
+def test_a_paragraph_longer_than_the_limit_is_split() -> None:
+    doc = Document("d", "T", "x\n\na b c d e f g\n\nh")
+
+    chunks = paragraphs(max_words=3)([doc])
+
+    # The long paragraph is cut into windows of at most 3 words; its last window still packs
+    # with the short paragraph after it, as any short paragraph would.
+    assert [c.text for c in chunks] == ["T\nx", "T\na b c", "T\nd e f", "T\ng\n\nh"]
+    assert [c.id for c in chunks] == ["d#0", "d#1", "d#2", "d#3"]
+    assert all(len(c.text.split("\n", 1)[1].split()) <= 3 for c in chunks)
+
+
 def test_bad_chunker_settings_are_rejected() -> None:
     with pytest.raises(ValueError):
         fixed_words(5, overlap=5)
