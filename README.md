@@ -33,8 +33,8 @@ the same data, so their per-query scores can be compared query by query.
 
 ## Compare two runs
 
-Changed a chunker setting, the corpus wording, or an embedding model? Save a report before and
-after, then pair them:
+Changed a chunker's settings (keeping its name) or the code behind a retriever? Save a report
+before and after, then pair them:
 
 ```sh
 uv run ragbench compare results/before.json results/after.json --fail-on-worse
@@ -50,8 +50,11 @@ Configurations are matched by chunker and retriever name and judged on the same 
 One simultaneous 95% bound covers every row, so an unchanged configuration is called better or
 worse by chance at most 5% of the time however many rows there are. `--metric` picks `ndcg`
 (default), `mrr`, or `recall`. Reports of different documents, labels, or query order are refused
-instead of compared, and `--fail-on-worse` exits 1 when any configuration got clearly worse, which
-makes the command usable as a CI gate on a labeled set.
+instead of compared, so an edit to the corpus cannot be judged this way. To compare two embedding
+models, list both in one config (`dense:voyage:voyage-3.5`, `dense:voyage:voyage-3-large`): they
+are scored on the same queries and the "vs best" column judges them. `--fail-on-worse` exits 1
+when any configuration got clearly worse, which makes the command usable as a CI gate on a
+labeled set.
 
 ## Results on the bundled dataset
 
