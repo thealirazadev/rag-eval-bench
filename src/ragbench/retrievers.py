@@ -389,8 +389,10 @@ class Hybrid:
         self.parts = list(parts)
         self.rrf_k, self.depth = rrf_k, depth
         self.name = "hybrid(" + "+".join(p.name for p in self.parts) + ")"
+        self._total = 0
 
     def index(self, chunks: Sequence[Chunk]) -> None:
+        self._total = len(chunks)
         for part in self.parts:
             part.index(chunks)
 
@@ -408,16 +410,54 @@ class Hybrid:
         Fusion ties often: a chunk ranked (1st, 2nd) by the parts scores exactly the same as one
         ranked (2nd, 1st). The order inside a tie falls back to chunk id, so evaluation reads
         the scores and treats tied chunks as unordered instead of trusting that order.
+
+        A part that reports scores can tie too (duplicate passages, for example). Its tied
+        chunks are not ranked in corpus order: each gets the reciprocal rank it would get on
+        average if the tie were broken at random (see ``_part_shares``).
         """
         contributions: dict[str, list[float]] = {}
         by_id: dict[str, Chunk] = {}
         # Each part must rank at least k chunks, or a large k could never be filled.
         depth = max(self.depth, k)
         for part in self.parts:
-            for rank, chunk in enumerate(part.search(query, depth)):
-                contributions.setdefault(chunk.id, []).append(1.0 / (self.rrf_k + rank + 1))
+            for chunk, share in self._part_shares(part, query, depth):
+                contributions.setdefault(chunk.id, []).append(share)
                 by_id[chunk.id] = chunk
         # fsum is exactly rounded, so equal rank sets give equal scores whatever the part order.
         scores = {cid: math.fsum(shares) for cid, shares in contributions.items()}
         ranked = sorted(scores, key=lambda cid: (-scores[cid], cid))
         return [(by_id[cid], scores[cid]) for cid in ranked[:k]]
+
+    def _part_shares(self, part: Retriever, query: str, depth: int) -> list[tuple[Chunk, float]]:
+        """Each chunk one part ranks in its top ``depth``, with its reciprocal-rank share.
+
+        For a part that reports scores, chunks with equal scores form a group that fills ranks
+        ``start`` to ``end - 1``. Broken at random, each member would take each of those ranks
+        equally often, and only ranks below ``depth`` count, so each member gets the mean of
+        ``1 / (rrf_k + rank + 1)`` over the group's ranks below ``depth``, divided by the group
+        size. The fetch widens until the group crossing ``depth`` is complete, so the members
+        the part happens to list after ``depth`` get their share too.
+        """
+        if not isinstance(part, ScoredRetriever):
+            return [
+                (chunk, 1.0 / (self.rrf_k + rank + 1))
+                for rank, chunk in enumerate(part.search(query, depth))
+            ]
+        fetch = depth
+        while True:
+            scored = part.search_scored(query, fetch)
+            exhausted = len(scored) < fetch or 0 < self._total <= fetch
+            if exhausted or scored[-1][1] < scored[depth - 1][1]:
+                break
+            fetch = min(fetch * 4, self._total) if self._total else fetch * 4
+        shares: list[tuple[Chunk, float]] = []
+        start = 0
+        while start < len(scored) and start < depth:
+            end = start + 1
+            while end < len(scored) and scored[end][1] == scored[start][1]:
+                end += 1
+            ranks = [1.0 / (self.rrf_k + rank + 1) for rank in range(start, min(end, depth))]
+            share = math.fsum(ranks) / (end - start)
+            shares.extend((chunk, share) for chunk, _ in scored[start:end])
+            start = end
+        return shares

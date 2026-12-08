@@ -13,6 +13,10 @@
   tie, as hybrid results already were. Before, the document listed first in the corpus won the
   tie, so reordering documents could change recall, MRR, and nDCG. The bundled results are
   unchanged.
+- Hybrid fusion no longer takes each part's corpus order as the order of its tied chunks. Chunks
+  a part scores equally (duplicate passages, or several chunks the trigram embedder scores 0)
+  each get the reciprocal rank they would get on average if the tie were broken at random, so
+  reordering the corpus cannot change hybrid scores either. The bundled results are unchanged.
 
 ## 0.2.0 - 2026-11-09
 

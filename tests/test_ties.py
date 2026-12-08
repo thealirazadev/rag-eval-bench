@@ -220,3 +220,84 @@ def test_bm25_and_dense_report_the_scores_they_rank_by() -> None:
         assert [chunk for chunk, _ in scored] == retriever.search("can I get my money back", 8)
         scores = [score for _, score in scored]
         assert scores == sorted(scores, reverse=True)
+
+
+def test_hybrid_scores_ties_inside_a_part_whatever_the_corpus_order() -> None:
+    # Both parts score the twins equally; before, each part ranked them in corpus order, so
+    # the twin listed first won the fusion and reordering the corpus changed every metric.
+    scores = [
+        evaluate(_twins(order), whole_document(), Hybrid([BM25(), Dense(TrigramEmbedder())]), 1)
+        for order in (("a", "b", "c"), ("b", "a", "c"))
+    ]
+
+    for s in scores:
+        assert (s.recall, s.mrr, s.ndcg) == pytest.approx((0.5, 0.5, 0.5))
+
+
+def test_hybrid_gives_each_tied_chunk_its_expected_share() -> None:
+    part = FlatScores()
+    hybrid = Hybrid([part], rrf_k=60, depth=2)
+    hybrid.index([Chunk(f"d{i}#0", f"d{i}", "") for i in range(3)])
+
+    scored = hybrid.search_scored("anything", 1)
+
+    # Three tied chunks share the first two places, each landing in them 2 times out of 3, so
+    # its expected reciprocal rank is (1/61 + 1/62) / 3. The fetch widens past depth 2 to find
+    # the whole tie, so the chunk listed third is not left out.
+    assert part.fetches == [2, 3]
+    assert scored[0][1] == pytest.approx((1 / 61 + 1 / 62) / 3)
+    # With k = 3 every place counts and all three still come back tied.
+    scores = [score for _, score in hybrid.search_scored("anything", 3)]
+    assert scores == [pytest.approx((1 / 61 + 1 / 62 + 1 / 63) / 3)] * 3
+    assert len(set(scores)) == 1
+
+
+def test_hybrid_ranks_untied_chunks_as_before() -> None:
+    chunks = whole_document()(load_dataset(ROOT / "data" / "help-center").documents)
+    bm25, dense = BM25(), Dense(TrigramEmbedder())
+    hybrid = Hybrid([bm25, dense])
+    hybrid.index(chunks)
+    query = "can I get my money back"
+
+    expected: dict[str, float] = {}
+    tied: set[str] = set()
+    for part in (bm25, dense):
+        scored = part.search_scored(query, 50)
+        part_scores = [score for _, score in scored]
+        for rank, (chunk, score) in enumerate(scored):
+            expected[chunk.id] = expected.get(chunk.id, 0.0) + 1 / (60 + rank + 1)
+            if part_scores.count(score) > 1:
+                tied.add(chunk.id)
+    got = dict((chunk.id, score) for chunk, score in hybrid.search_scored(query, 50))
+
+    # The trigram embedder gives three chunks a cosine of exactly 0, so this checks both cases.
+    assert tied and set(got) - tied
+    for cid, score in got.items():
+        if cid not in tied:
+            assert score == pytest.approx(expected[cid])
+
+
+class Listed:
+    """A retriever without scores: it returns its chunks in a fixed order."""
+
+    name = "listed"
+
+    def __init__(self) -> None:
+        self.chunks: list[Chunk] = []
+
+    def index(self, chunks: Sequence[Chunk]) -> None:
+        self.chunks = list(chunks)
+
+    def search(self, query: str, k: int) -> list[Chunk]:
+        return self.chunks[:k]
+
+
+def test_hybrid_ranks_a_part_without_scores_by_its_order() -> None:
+    part = Listed()
+    hybrid = Hybrid([part], rrf_k=60, depth=2)
+    hybrid.index([Chunk(f"d{i}#0", f"d{i}", "") for i in range(3)])
+
+    scored = hybrid.search_scored("anything", 3)
+
+    assert [chunk.id for chunk, _ in scored] == ["d0#0", "d1#0", "d2#0"]
+    assert [score for _, score in scored] == pytest.approx([1 / 61, 1 / 62, 1 / 63])

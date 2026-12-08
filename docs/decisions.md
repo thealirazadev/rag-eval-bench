@@ -9,7 +9,9 @@
   chunker that cuts documents finely is not scored on a short list. Hybrid asks each part for at
   least k chunks for the same reason.
 - **Reciprocal rank fusion for hybrid.** BM25 scores and cosine similarities live on different
-  scales. RRF combines ranks, so it needs no score normalization or weight tuning.
+  scales. RRF combines ranks, so it needs no score normalization or weight tuning. When a part
+  gives several chunks the same score, each gets the reciprocal rank it would get on average if
+  the tie were broken at random, so a part's corpus order cannot decide the fused ranking.
 - **BM25 implemented here.** About 30 lines with no dependency, and the parameters (k1 = 1.5,
   b = 0.75) are explicit.
 - **Deterministic default embedder.** Character trigrams make every run reproducible and free, so

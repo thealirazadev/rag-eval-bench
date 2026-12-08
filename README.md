@@ -16,7 +16,7 @@ of intuition.
 - **Ties scored fairly:** when a retriever gives documents equal scores (hybrid fusion often
   does, and BM25 and dense do for duplicate passages), tied documents count at their expected
   position instead of in id or corpus order, so renaming or reordering documents cannot change
-  a score.
+  a score. Hybrid fusion treats ties inside BM25 or dense the same way before it fuses them.
 
 ## Quick start
 
