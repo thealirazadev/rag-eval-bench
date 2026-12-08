@@ -2,9 +2,9 @@
 
 A change to a chunker's settings or to the code is judged by pairing each configuration's
 per-query scores in the base report with the same queries in the new one. Reports of different
-documents, labels, or query order are refused: their per-query scores do not pair. Every configuration
-is judged with one simultaneous 95% bound, so comparing nine of them does not make it likely
-that an unchanged one is called better or worse.
+documents, labels, or query order are refused: their per-query scores do not pair. Every
+configuration is judged with one simultaneous 95% bound, so comparing nine of them does not make
+it likely that an unchanged one is called better or worse.
 """
 
 import json
