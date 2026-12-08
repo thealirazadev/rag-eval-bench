@@ -33,6 +33,11 @@
   a looser test does not.
 - **BEIR as the second dataset format.** It is the common format for public IR benchmarks, so a
   user can test on hundreds of real queries without writing a converter.
+- **Graded nDCG, linear gain.** Datasets such as TREC-COVID grade documents 0 to 2, and
+  BEIR's published nDCG uses the grade as the gain (trec_eval's definition), so scoring them as
+  binary would give numbers no one else reports. Recall and MRR stay binary (grade above 0).
+  Unit grades are binary labels, so they hash the same in the fingerprint and old reports stay
+  comparable; any other grade changes the fingerprint.
 - **Compare saved runs on the queries, not on their means.** `ragbench compare` pairs each
   configuration's per-query scores from two reports and refuses reports whose corpus or labels
   differ, because a change in the data would read as a change in retrieval. It uses the same idea

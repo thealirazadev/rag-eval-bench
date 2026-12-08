@@ -159,7 +159,7 @@ def evaluate(dataset: Dataset, chunker: Chunker, retriever: Retriever, k: int) -
         ranked = top_documents(retriever, query.text, k, len(chunks))
         recalls.append(recall_at_k(ranked, query.relevant, k))
         mrrs.append(mrr_at_k(ranked, query.relevant, k))
-        ndcgs.append(ndcg_at_k(ranked, query.relevant, k))
+        ndcgs.append(ndcg_at_k(ranked, query.relevant, k, query.gains()))
     elapsed_ms = (time.perf_counter() - started) * 1000
     n = len(dataset.queries) or 1
     return Scores(

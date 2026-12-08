@@ -100,11 +100,15 @@ A dataset is a folder with two JSONL files:
 ```
 
 Every id in `relevant` must exist in `documents.jsonl`; the loader rejects the dataset otherwise.
+When some answers are better than others, grade them instead of listing them:
+`"relevant": {"refunds": 2, "billing": 1}`. nDCG then uses each grade as the document's gain;
+recall and MRR count every document with a grade above 0 as relevant.
 
 **BEIR datasets** load as they are: point `dataset` at a folder holding `corpus.jsonl`,
 `queries.jsonl`, and `qrels/test.tsv` (for example an unzipped
 [BEIR](https://github.com/beir-cellar/beir) dataset such as SciFact or FiQA). Relevance grades
-above 0 count as relevant, and queries with no relevant document in the split are skipped.
+above 0 count as relevant, nDCG uses the grade as the gain (as BEIR's own evaluation does), and
+queries with no relevant document in the split are skipped.
 Then point a config at it:
 
 ```yaml

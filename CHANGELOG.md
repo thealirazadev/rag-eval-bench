@@ -5,6 +5,10 @@
 - `ragbench compare base.json new.json` pairs two saved runs of the same dataset query by
   query and marks each configuration better, worse, or no clear change with one simultaneous
   95% bound. `--fail-on-worse` turns it into a CI gate.
+- nDCG uses relevance grades: BEIR qrels keep their grades (a grade-2 document is worth twice a
+  grade-1 one, as in BEIR's own evaluation), and native queries may label documents as
+  `{"id": grade}`. Binary datasets score and fingerprint exactly as before; graded ones get a
+  new fingerprint, so `compare` refuses to pair them with reports scored as binary.
 
 ## 0.2.0 - 2026-11-09
 

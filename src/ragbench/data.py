@@ -17,6 +17,14 @@ class Query:
     id: str
     text: str
     relevant: frozenset[str]
+    # (document id, grade) of graded relevant documents; empty when every grade is 1. Only
+    # nDCG uses grades; recall and MRR count every relevant document alike.
+    grades: tuple[tuple[str, int], ...] = ()
+
+    def gains(self) -> dict[str, int]:
+        """Each relevant document's grade (1 when the dataset gave none)."""
+        graded = dict(self.grades)
+        return {doc_id: graded.get(doc_id, 1) for doc_id in self.relevant}
 
 
 @dataclass(frozen=True)
@@ -83,6 +91,13 @@ def _documents(rows: list[Row], id_key: str) -> tuple[Document, ...]:
     return tuple(documents.values())
 
 
+def _grades(graded: dict[str, int]) -> tuple[tuple[str, int], ...]:
+    """Stored grades of the relevant documents; none when every one is 1 (binary labels)."""
+    if all(grade == 1 for grade in graded.values()):
+        return ()
+    return tuple(sorted(graded.items()))
+
+
 def _check_unique_queries(queries: tuple[Query, ...], path: Path) -> None:
     seen: set[str] = set()
     for query in queries:
@@ -94,15 +109,15 @@ def _check_unique_queries(queries: tuple[Query, ...], path: Path) -> None:
 def load_beir(directory: Path, split: str = "test") -> Dataset:
     """Load a BEIR-format dataset: corpus.jsonl, queries.jsonl, and qrels/<split>.tsv.
 
-    Relevance grades above 0 count as relevant (metrics here are binary). Queries without a
-    relevant document in the split are dropped, as BEIR's own evaluation does.
+    Relevance grades above 0 count as relevant, and nDCG uses the grade as the gain, as BEIR's
+    own evaluation does. Queries without a relevant document in the split are dropped, as there.
     """
     qrels_path = directory / "qrels" / f"{split}.tsv"
     if not qrels_path.exists():
         raise DatasetError(f"missing {qrels_path}")
     documents = _documents(_read_jsonl(directory / "corpus.jsonl"), "_id")
     known = {doc.id for doc in documents}
-    relevant: dict[str, set[str]] = {}
+    relevant: dict[str, dict[str, int]] = {}
     for number, line in enumerate(qrels_path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -113,13 +128,13 @@ def load_beir(directory: Path, split: str = "test") -> Dataset:
             raise DatasetError(f"{qrels_path}:{number}: expected query-id, corpus-id, score")
         query_id, doc_id, score = fields
         try:
-            graded = int(score) > 0
+            grade = int(score)
         except ValueError as exc:
             raise DatasetError(f"{qrels_path}:{number}: score must be an integer") from exc
         if doc_id not in known:
             raise DatasetError(f"{qrels_path}:{number}: unknown document id {doc_id!r}")
-        if graded:
-            relevant.setdefault(query_id, set()).add(doc_id)
+        if grade > 0:
+            relevant.setdefault(query_id, {})[doc_id] = grade
     queries_path = directory / "queries.jsonl"
     queries = []
     for where, row in _read_jsonl(queries_path):
@@ -130,12 +145,28 @@ def load_beir(directory: Path, split: str = "test") -> Dataset:
                     id=query_id,
                     text=_text(where, row, "text"),
                     relevant=frozenset(relevant[query_id]),
+                    grades=_grades(relevant[query_id]),
                 )
             )
     if not queries:
         raise DatasetError(f"{qrels_path}: no query has a relevant document")
     _check_unique_queries(tuple(queries), queries_path)
     return Dataset(name=directory.name, documents=documents, queries=tuple(queries))
+
+
+def _native_labels(where: str, query_id: str, relevant: object) -> dict[str, int]:
+    """A query's labels: a list of relevant ids, or an object mapping ids to integer grades."""
+    if isinstance(relevant, dict) and relevant:
+        if any(isinstance(g, bool) or not isinstance(g, int) for g in relevant.values()):
+            raise DatasetError(f"{where}: query {query_id}: relevance grades must be integers")
+        return {str(doc_id): grade for doc_id, grade in relevant.items()}
+    if not isinstance(relevant, list) or not relevant:
+        raise DatasetError(
+            f"{where}: query {query_id}: 'relevant' must be a non-empty list or object"
+        )
+    if any(isinstance(r, bool) or not isinstance(r, str | int) for r in relevant):
+        raise DatasetError(f"{where}: query {query_id}: 'relevant' must list document ids")
+    return dict.fromkeys(map(str, relevant), 1)
 
 
 def load_dataset(directory: Path) -> Dataset:
@@ -151,15 +182,20 @@ def load_dataset(directory: Path) -> Dataset:
     queries = []
     for where, row in _read_jsonl(queries_path):
         query_id = _id(where, row, "id")
-        relevant = row.get("relevant")
-        if not isinstance(relevant, list) or not relevant:
-            raise DatasetError(f"{where}: query {query_id}: 'relevant' must be a non-empty list")
-        if any(isinstance(r, bool) or not isinstance(r, str | int) for r in relevant):
-            raise DatasetError(f"{where}: query {query_id}: 'relevant' must list document ids")
-        labels = frozenset(map(str, relevant))
-        unknown = labels - known
+        graded = _native_labels(where, query_id, row.get("relevant"))
+        unknown = set(graded) - known
         if unknown:
             raise DatasetError(f"{where}: query {query_id}: unknown document ids {sorted(unknown)}")
-        queries.append(Query(id=query_id, text=_text(where, row, "text"), relevant=labels))
+        relevant = {doc_id: grade for doc_id, grade in graded.items() if grade > 0}
+        if not relevant:
+            raise DatasetError(f"{where}: query {query_id}: no document with a grade above 0")
+        queries.append(
+            Query(
+                id=query_id,
+                text=_text(where, row, "text"),
+                relevant=frozenset(relevant),
+                grades=_grades(relevant),
+            )
+        )
     _check_unique_queries(tuple(queries), queries_path)
     return Dataset(name=directory.name, documents=documents, queries=tuple(queries))

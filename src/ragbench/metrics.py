@@ -1,4 +1,8 @@
-"""Ranking metrics over documents (binary relevance).
+"""Ranking metrics over documents.
+
+Recall and MRR use binary relevance. nDCG also takes relevance grades: a document's gain is its
+grade (linear gain, as trec_eval and BEIR's evaluation compute it), and without grades every
+relevant document has gain 1.
 
 Retrievers return chunks; a document's rank is the rank of its first chunk, so a document split
 into many chunks cannot crowd the top k and inflate scores.
@@ -11,7 +15,7 @@ one tied group, and every metric here returns its expected value over all orders
 """
 
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
 from ragbench.chunking import Chunk
@@ -106,12 +110,23 @@ def mrr_at_k(ranked: Ranked, relevant: frozenset[str], k: int) -> float:
     return 0.0
 
 
-def ndcg_at_k(ranked: Ranked, relevant: frozenset[str], k: int) -> float:
-    # Each position of a tied group holds a relevant document with probability hits / size.
-    dcg = sum(
-        hits / size * sum(_discount(p) for p in range(start, min(start + size - 1, k) + 1))
-        for start, size, hits in _spans(ranked, relevant, k)
-        if hits
-    )
-    ideal = sum(_discount(rank) for rank in range(1, min(len(relevant), k) + 1))
+def ndcg_at_k(
+    ranked: Ranked, relevant: frozenset[str], k: int, grades: Mapping[str, int] | None = None
+) -> float:
+    """nDCG@k; ``grades`` maps relevant documents to their grade (missing means 1)."""
+    gains = {doc_id: (grades or {}).get(doc_id, 1) for doc_id in relevant}
+    dcg = 0.0
+    start = 1
+    for group in _groups(ranked):
+        if start > k:
+            break
+        # Shuffled uniformly, each position of a tied group holds the group's mean gain.
+        gain = sum(gains.get(doc_id, 0) for doc_id in group) / len(group)
+        if gain:
+            dcg += gain * sum(
+                _discount(p) for p in range(start, min(start + len(group) - 1, k) + 1)
+            )
+        start += len(group)
+    best = sorted(gains.values(), reverse=True)[:k]
+    ideal = sum(gain * _discount(rank) for rank, gain in enumerate(best, 1))
     return dcg / ideal if ideal else 0.0

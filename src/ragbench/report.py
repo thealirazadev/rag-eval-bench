@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from importlib import metadata
 
 from ragbench.bench import Result
-from ragbench.data import Dataset
+from ragbench.data import Dataset, Query
 from ragbench.stats import RESAMPLES, SEED
 
 REPORT_FORMAT = 1
@@ -24,6 +24,15 @@ def _digest(value: object) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _labels(query: Query) -> list[object]:
+    labels: list[object] = [query.id, query.text, sorted(query.relevant)]
+    gains = query.gains()
+    # Binary labels hash as they did before grades existed, so older reports stay comparable.
+    if any(gain != 1 for gain in gains.values()):
+        labels.append(sorted(gains.items()))
+    return labels
+
+
 def dataset_fingerprint(dataset: Dataset) -> dict[str, str]:
     """Content hashes of the corpus, the labeled queries, and both together.
 
@@ -32,7 +41,7 @@ def dataset_fingerprint(dataset: Dataset) -> dict[str, str]:
     its fingerprint, and any edit to a document or a label changes it.
     """
     corpus = _digest([[doc.id, doc.title, doc.text] for doc in dataset.documents])
-    queries = _digest([[q.id, q.text, sorted(q.relevant)] for q in dataset.queries])
+    queries = _digest([_labels(q) for q in dataset.queries])
     return {"fingerprint": _digest([corpus, queries]), "corpus": corpus, "queries": queries}
 
 
