@@ -183,3 +183,40 @@ def test_the_fetch_widens_until_the_kth_tie_group_is_complete() -> None:
     assert retriever.fetches == [5, 12]
     assert ranking.groups == (tuple(f"d{i}" for i in range(12)),)
     assert recall_at_k(ranking, frozenset({"d11"}), 1) == pytest.approx(1 / 12)
+
+
+def _twins(order: Sequence[str]) -> Dataset:
+    """Two documents with the same text, listed in ``order``; only ``b`` is labeled relevant."""
+    documents = {
+        "a": Document("a", "Refunds", "Annual plans can be refunded."),
+        "b": Document("b", "Refunds", "Annual plans can be refunded."),
+        "c": Document("c", "Invoices", "Download invoices from the billing page."),
+    }
+    query = Query("q", "refunded annual plans", frozenset({"b"}))
+    return Dataset("twins", tuple(documents[d] for d in order), (query,))
+
+
+@pytest.mark.parametrize("make", [BM25, lambda: Dense(TrigramEmbedder())], ids=["bm25", "dense"])
+def test_equal_scores_from_one_retriever_are_a_tie_whatever_the_corpus_order(
+    make: type[BM25],
+) -> None:
+    retriever = make()
+    assert isinstance(retriever, ScoredRetriever)
+    scores = [
+        evaluate(_twins(order), whole_document(), make(), 1)
+        for order in (("a", "b", "c"), ("b", "a", "c"))
+    ]
+
+    # Either twin is first with equal chance, so the relevant one is found half the time.
+    for s in scores:
+        assert (s.recall, s.mrr, s.ndcg) == pytest.approx((0.5, 0.5, 0.5))
+
+
+def test_bm25_and_dense_report_the_scores_they_rank_by() -> None:
+    chunks = whole_document()(load_dataset(ROOT / "data" / "help-center").documents)
+    for retriever in (BM25(), Dense(TrigramEmbedder())):
+        retriever.index(chunks)
+        scored = retriever.search_scored("can I get my money back", 8)
+        assert [chunk for chunk, _ in scored] == retriever.search("can I get my money back", 8)
+        scores = [score for _, score in scored]
+        assert scores == sorted(scores, reverse=True)

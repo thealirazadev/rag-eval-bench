@@ -112,6 +112,14 @@ class BM25:
         ]
 
     def search(self, query: str, k: int) -> list[Chunk]:
+        return [chunk for chunk, _ in self.search_scored(query, k)]
+
+    def search_scored(self, query: str, k: int) -> list[tuple[Chunk, float]]:
+        """Chunks with a positive score and their scores, best first.
+
+        Chunks with equal scores (duplicate passages, or the same term counts at the same
+        length) come back in corpus order; evaluation reads the scores and scores them as a tie.
+        """
         scores: dict[int, float] = {}
         # Query terms in order, repeats included, so each chunk's sum adds up exactly as a
         # full scan would.
@@ -125,7 +133,7 @@ class BM25:
         top = heapq.nsmallest(
             k, ((score, i) for i, score in scores.items() if score > 0), key=_best_first
         )
-        return [self._chunks[i] for _, i in top]
+        return [(self._chunks[i], score) for score, i in top]
 
 
 def _best_first(pair: tuple[float, int]) -> tuple[float, int]:
@@ -345,6 +353,10 @@ class Dense:
         return vector
 
     def search(self, query: str, k: int) -> list[Chunk]:
+        return [chunk for chunk, _ in self.search_scored(query, k)]
+
+    def search_scored(self, query: str, k: int) -> list[tuple[Chunk, float]]:
+        """Chunks and their cosine scores, best first; equal scores come back in corpus order."""
         q = self._query_vector(query)
         scored = sorted(
             (
@@ -353,7 +365,7 @@ class Dense:
             ),
             key=lambda pair: (-pair[0], pair[1]),
         )
-        return [self._chunks[i] for _, i in scored[:k]]
+        return [(self._chunks[i], score) for score, i in scored[:k]]
 
 
 @runtime_checkable

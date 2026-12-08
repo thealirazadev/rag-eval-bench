@@ -9,6 +9,10 @@
   grade-1 one, as in BEIR's own evaluation), and native queries may label documents as
   `{"id": grade}`. Binary datasets score and fingerprint exactly as before; graded ones get a
   new fingerprint, so `compare` refuses to pair them with reports scored as binary.
+- BM25 and dense results with equal scores (duplicate passages, for example) are scored as a
+  tie, as hybrid results already were. Before, the document listed first in the corpus won the
+  tie, so reordering documents could change recall, MRR, and nDCG. The bundled results are
+  unchanged.
 
 ## 0.2.0 - 2026-11-09
 

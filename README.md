@@ -13,9 +13,10 @@ of intuition.
   `VOYAGE_API_KEY` set.
 - **Metrics at the document level:** a document's rank is the rank of its first chunk, so splitting
   a document into many chunks cannot crowd the top k and inflate scores.
-- **Ties scored fairly:** when a retriever reports equal scores (hybrid fusion often does), tied
-  documents count at their expected position instead of in id order, so renaming documents
-  cannot change a score.
+- **Ties scored fairly:** when a retriever gives documents equal scores (hybrid fusion often
+  does, and BM25 and dense do for duplicate passages), tied documents count at their expected
+  position instead of in id or corpus order, so renaming or reordering documents cannot change
+  a score.
 
 ## Quick start
 
