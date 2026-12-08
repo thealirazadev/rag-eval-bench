@@ -123,6 +123,46 @@ def test_an_embedder_returning_too_few_vectors_is_an_error() -> None:
         Dense(Short()).prepare(["a", "b"])
 
 
+class ShortQueries(Counting):
+    """Query vectors one dimension shorter than document vectors, as a wrong model would give."""
+
+    def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
+        vectors = super().embed(texts, kind)
+        return [v[:-1] for v in vectors] if kind == "query" else vectors
+
+
+class Ragged(Counting):
+    def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
+        vectors = super().embed(texts, kind)
+        return [vectors[0][:-1], *vectors[1:]]
+
+
+def test_vectors_of_different_lengths_are_an_embedding_error() -> None:
+    chunks = whole_document()(dataset().documents)
+    dense = Dense(ShortQueries())
+    dense.index(chunks)
+    with pytest.raises(EmbeddingError, match="1023 dimensions, documents 1024"):
+        dense.search("topic1", 2)
+    with pytest.raises(EmbeddingError, match="document vectors of different lengths"):
+        Dense(Ragged()).index(chunks)
+
+
+def test_dense_scores_are_the_dot_products() -> None:
+    chunks = whole_document()(dataset().documents)
+    trigram = TrigramEmbedder()
+    dense = Dense(trigram)
+    dense.index(chunks)
+
+    scored = dense.search_scored("topic1 words", len(chunks))
+
+    q = trigram.embed(["topic1 words"], "query")[0]
+    texts = [c.text for c in chunks]
+    vectors = {c.id: v for c, v in zip(chunks, trigram.embed(texts, "d"), strict=True)}
+    for chunk, score in scored:
+        assert score == sum(a * b for a, b in zip(q, vectors[chunk.id], strict=True))
+    assert scored[0][0].doc_id == "d1"
+
+
 def test_voyage_requests_no_longer_scale_with_queries(monkeypatch: pytest.MonkeyPatch) -> None:
     requests: list[tuple[str, int]] = []
     trigram = TrigramEmbedder()

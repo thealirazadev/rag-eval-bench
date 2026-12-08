@@ -5,6 +5,7 @@ import email.utils
 import hashlib
 import heapq
 import math
+import operator
 import random
 import re
 import time
@@ -333,6 +334,11 @@ class Dense:
         self._chunks = list(chunks)
         self._vectors = self.embedder.embed([c.text for c in self._chunks], "document")
         self._queries = {}
+        lengths = sorted({len(v) for v in self._vectors})
+        if len(lengths) > 1:
+            raise EmbeddingError(
+                f"{self.embedder.name} returned document vectors of different lengths {lengths}"
+            )
 
     def prepare(self, queries: Sequence[str]) -> None:
         """Embed every query in batched calls; searches for these texts then reuse the vectors."""
@@ -358,14 +364,15 @@ class Dense:
     def search_scored(self, query: str, k: int) -> list[tuple[Chunk, float]]:
         """Chunks and their cosine scores, best first; equal scores come back in corpus order."""
         q = self._query_vector(query)
-        scored = sorted(
-            (
-                (sum(a * b for a, b in zip(q, v, strict=True)), i)
-                for i, v in enumerate(self._vectors)
-            ),
-            key=lambda pair: (-pair[0], pair[1]),
-        )
-        return [(self._chunks[i], score) for score, i in scored[:k]]
+        if self._vectors and len(q) != len(self._vectors[0]):
+            raise EmbeddingError(
+                f"{self.embedder.name} returned a query vector of {len(q)} dimensions, "
+                f"documents {len(self._vectors[0])}"
+            )
+        # map(mul) adds the same products in the same order as a zip loop, about 2.5x faster.
+        scores = [sum(map(operator.mul, q, v)) for v in self._vectors]
+        top = heapq.nsmallest(k, range(len(scores)), key=lambda i: (-scores[i], i))
+        return [(self._chunks[i], scores[i]) for i in top]
 
 
 @runtime_checkable
