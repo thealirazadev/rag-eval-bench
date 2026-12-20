@@ -63,14 +63,24 @@ def load_report(path: Path) -> dict[str, Any]:
     return report
 
 
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _rows(report: dict[str, Any], metric: str) -> dict[str, tuple[dict[str, Any], list[float]]]:
+    """Each configuration's row and per-query scores, checked before any arithmetic on them."""
     queries = len(report["query_ids"])
     rows = {}
     for row in report["results"]:
+        name = f"{row['chunker']} / {row['retriever']}"
         scores = row["per_query"][metric]
-        if len(scores) != queries:
-            raise ReportError(f"{row['chunker']} / {row['retriever']}: per-query scores are cut")
-        rows[f"{row['chunker']} / {row['retriever']}"] = (row, scores)
+        if not isinstance(scores, list) or len(scores) != queries:
+            raise ReportError(f"{name}: per-query scores are cut")
+        if not _is_number(row[metric]) or not all(_is_number(score) for score in scores):
+            raise ReportError(f"{name}: {metric} scores must be numbers")
+        if not isinstance(row["k"], int) or isinstance(row["k"], bool):
+            raise ReportError(f"{name}: k must be an integer")
+        rows[name] = (row, scores)
     return rows
 
 

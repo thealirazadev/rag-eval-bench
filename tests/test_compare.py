@@ -103,6 +103,11 @@ def test_unmatched_configurations_are_listed() -> None:
         (lambda r: r["results"][0].update(k=5), "k differs"),
         (lambda r: r["results"][0]["per_query"]["ndcg"].pop(), "cut"),
         (lambda r: r.pop("query_ids"), "missing a field"),
+        (lambda r: r["results"][0].pop("ndcg"), "missing a field"),
+        (lambda r: r["results"][0].pop("k"), "missing a field"),
+        (lambda r: r["results"][0]["per_query"]["ndcg"].__setitem__(0, "x"), "must be numbers"),
+        (lambda r: r["results"][0].update(ndcg=None), "must be numbers"),
+        (lambda r: r["results"][0].update(k="3"), "k must be an integer"),
     ],
 )
 def test_reports_that_cannot_be_paired_are_refused(edit: Any, message: str) -> None:

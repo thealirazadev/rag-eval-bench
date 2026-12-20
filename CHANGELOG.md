@@ -21,6 +21,9 @@
   `max_words` words. Before, such a paragraph became one chunk over the limit, so a document
   with long paragraphs was chunked coarser than configured. Reports of datasets with
   paragraphs over the limit will change; the bundled results are unchanged.
+- `ragbench compare` refuses a report whose scores are not numbers or whose row lacks its mean
+  or `k`, with exit 2 and a message naming the configuration. Before, such a report crashed
+  with a traceback.
 
 ## 0.2.0 - 2026-11-09
 
