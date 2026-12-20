@@ -63,17 +63,17 @@ labeled set.
 20 queries written the way users ask, not the way the articles are worded. With the offline trigram
 embedder (k = 3):
 
-| chunking | retriever | chunks | recall@3 | MRR@3 | nDCG@3 | nDCG 95% CI | vs best | ms/query |
-|---|---|---:|---:|---:|---:|---|---|---:|
-| paragraph | bm25 | 17 | 0.950 | 0.950 | 0.950 | 0.850-1.000 | tie | 0.02 |
-| whole-document | bm25 | 14 | 0.950 | 0.950 | 0.950 | 0.850-1.000 | tie | 0.04 |
-| paragraph | hybrid:trigram | 17 | 0.950 | 0.950 | 0.946 | 0.842-1.000 | tie | 0.93 |
-| whole-document | hybrid:trigram | 14 | 0.950 | 0.938 | 0.941 | 0.832-1.000 | tie | 0.79 |
-| fixed-20-overlap-5 | hybrid:trigram | 36 | 0.950 | 0.925 | 0.932 | 0.813-1.000 | tie | 1.87 |
-| fixed-20-overlap-5 | bm25 | 36 | 0.950 | 0.900 | 0.913 | 0.795-1.000 | tie | 0.03 |
-| fixed-20-overlap-5 | dense:trigram | 36 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 1.82 |
-| paragraph | dense:trigram | 17 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 0.90 |
-| whole-document | dense:trigram | 14 | 0.925 | 0.925 | 0.912 | 0.793-1.000 | tie | 0.79 |
+| chunking | retriever | chunks | recall@3 (95% CI) | MRR@3 (95% CI) | nDCG@3 (95% CI) | vs best | ms/query |
+|---|---|---:|---:|---:|---:|---|---:|
+| paragraph | bm25 | 17 | 0.950 (0.850-1.000) | 0.950 (0.850-1.000) | 0.950 (0.850-1.000) | tie | 0.02 |
+| whole-document | bm25 | 14 | 0.950 (0.850-1.000) | 0.950 (0.850-1.000) | 0.950 (0.850-1.000) | tie | 0.04 |
+| paragraph | hybrid:trigram | 17 | 0.950 (0.850-1.000) | 0.950 (0.850-1.000) | 0.946 (0.842-1.000) | tie | 0.93 |
+| whole-document | hybrid:trigram | 14 | 0.950 (0.850-1.000) | 0.938 (0.825-1.000) | 0.941 (0.832-1.000) | tie | 0.79 |
+| fixed-20-overlap-5 | hybrid:trigram | 36 | 0.950 (0.850-1.000) | 0.925 (0.800-1.000) | 0.932 (0.813-1.000) | tie | 1.87 |
+| fixed-20-overlap-5 | bm25 | 36 | 0.950 (0.850-1.000) | 0.900 (0.775-1.000) | 0.913 (0.795-1.000) | tie | 0.03 |
+| fixed-20-overlap-5 | dense:trigram | 36 | 0.925 (0.800-1.000) | 0.925 (0.800-1.000) | 0.912 (0.793-1.000) | tie | 1.82 |
+| paragraph | dense:trigram | 17 | 0.925 (0.800-1.000) | 0.925 (0.800-1.000) | 0.912 (0.793-1.000) | tie | 0.90 |
+| whole-document | dense:trigram | 14 | 0.925 (0.800-1.000) | 0.925 (0.800-1.000) | 0.912 (0.793-1.000) | tie | 0.79 |
 
 Every interval is a seeded bootstrap over queries (2,000 resamples). "vs best" compares each
 configuration with the top one on the same queries, all rows judged together: "worse" means the
