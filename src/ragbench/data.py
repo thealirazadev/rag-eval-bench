@@ -46,7 +46,9 @@ def _read_jsonl(path: Path) -> list[Row]:
     if not path.exists():
         raise DatasetError(f"missing {path}")
     rows: list[Row] = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    # utf-8-sig drops the byte order mark that Windows tools write, which would otherwise make
+    # the first line invalid JSON (or the qrels header an unknown query id).
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         if not line.strip():
             continue
         where = f"{path}:{number}"
@@ -118,7 +120,7 @@ def load_beir(directory: Path, split: str = "test") -> Dataset:
     documents = _documents(_read_jsonl(directory / "corpus.jsonl"), "_id")
     known = {doc.id for doc in documents}
     relevant: dict[str, dict[str, int]] = {}
-    for number, line in enumerate(qrels_path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(qrels_path.read_text(encoding="utf-8-sig").splitlines(), 1):
         if not line.strip():
             continue
         fields = line.split("\t")

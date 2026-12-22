@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Dataset files saved with a UTF-8 byte order mark load. The mark made the first JSONL line
+  invalid JSON and the qrels header an unknown row.
 - `ragbench run --json PATH` checks the path before the run, so a directory or a path under a
   file fails at once instead of after the whole benchmark, and a write that fails at the end
   prints an error and exits 2 instead of a traceback.

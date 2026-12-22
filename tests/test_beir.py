@@ -57,3 +57,14 @@ def test_a_missing_split_is_named(tmp_path: Path) -> None:
     root = write_beir(tmp_path / "mini", "q1\td1\t1\n")
     with pytest.raises(DatasetError, match=r"dev\.tsv"):
         load_beir(root, split="dev")
+
+
+def test_files_saved_with_a_byte_order_mark_load(tmp_path: Path) -> None:
+    root = write_beir(tmp_path / "bom", "query-id\tcorpus-id\tscore\nq1\td1\t1\n")
+    for path in (root / "corpus.jsonl", root / "queries.jsonl", root / "qrels" / "test.tsv"):
+        path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+    dataset = load_dataset(root)
+
+    assert [d.id for d in dataset.documents] == ["d1", "d2"]
+    assert [q.id for q in dataset.queries] == ["q1"]
