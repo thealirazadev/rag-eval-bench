@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A voyage embedder name other than `voyage` or `voyage:<model>` is refused. `dense:voyage-3-large`
+  used to run `voyage-3.5` while the results table named the retriever after another model.
 - `ragbench compare base.json new.json` pairs two saved runs of the same dataset query by
   query and marks each configuration better, worse, or no clear change with one simultaneous
   95% bound. `--fail-on-worse` turns it into a CI gate.

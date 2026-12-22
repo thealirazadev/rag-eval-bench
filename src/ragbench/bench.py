@@ -61,13 +61,13 @@ class Result:
 def make_embedder(name: str) -> Embedder:
     if name == "trigram":
         return TrigramEmbedder()
-    if name.startswith("voyage"):
+    provider, _, model = name.partition(":")
+    if provider == "voyage" and (model or name == "voyage"):
         key = os.environ.get("VOYAGE_API_KEY", "")
         if not key:
             raise ValueError("VOYAGE_API_KEY is required for voyage embedders")
-        model = name.split(":", 1)[1] if ":" in name else "voyage-3.5"
-        return VoyageEmbedder(key, model)
-    raise ValueError(f"unknown embedder {name!r}")
+        return VoyageEmbedder(key, model or "voyage-3.5")
+    raise ValueError(f"unknown embedder {name!r}; use trigram, voyage or voyage:<model>")
 
 
 def make_retriever(

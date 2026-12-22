@@ -159,6 +159,16 @@ def test_voyage_needs_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
         make_embedder("nope")
 
 
+@pytest.mark.parametrize("name", ["voyage-3-large", "voyage:", "voyagex:voyage-3.5"])
+def test_a_misspelled_voyage_embedder_is_refused_not_run_as_the_default(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # "dense:voyage-3-large" used to run voyage-3.5 under a label naming another model.
+    monkeypatch.setenv("VOYAGE_API_KEY", "vk")
+    with pytest.raises(ValueError, match="unknown embedder"):
+        make_embedder(name)
+
+
 def test_the_cli_reports_an_embedding_failure_without_a_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
