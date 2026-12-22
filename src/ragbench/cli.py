@@ -35,6 +35,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         dataset = load_dataset(config.dataset)
+        if args.json:
+            # Checked before the run, which may take an hour of paid embedding calls, so a bad
+            # path cannot throw the results away at the end.
+            if args.json.is_dir():
+                raise IsADirectoryError(f"--json {args.json} is a directory")
+            args.json.parent.mkdir(parents=True, exist_ok=True)
         results = run(dataset, config.chunkers, config.retrievers, config.k)
     except (ValueError, DatasetError, EmbeddingError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -46,9 +52,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(to_markdown(results))
     if args.json:
-        args.json.parent.mkdir(parents=True, exist_ok=True)
         report = build_report(dataset, results)
-        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        try:
+            args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"error: could not write {args.json}: {exc}", file=sys.stderr)
+            return 2
     return 0
 
 

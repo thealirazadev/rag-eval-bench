@@ -172,3 +172,30 @@ def test_hybrid_ranks_at_least_k_chunks_per_part() -> None:
     hybrid.index(fixed_words(2)([Document("a", "", " ".join(["alpha"] * 12))]))
 
     assert len(hybrid.search("alpha", 5)) == 5
+
+
+def test_cli_refuses_a_json_path_it_cannot_write_before_running(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+
+    assert main(["run", str(ROOT / "bench.yaml"), "--json", str(tmp_path)]) == 2
+    assert main(["run", str(ROOT / "bench.yaml"), "--json", str(blocker / "out.json")]) == 2
+    captured = capsys.readouterr()
+    assert "recall@3" not in captured.out  # nothing ran
+    assert captured.err.count("error:") == 2
+
+
+def test_cli_reports_a_failed_json_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(self: Path, *args: object, **kwargs: object) -> int:
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+
+    assert main(["run", str(ROOT / "bench.yaml"), "--json", str(tmp_path / "out.json")]) == 2
+    captured = capsys.readouterr()
+    assert "recall@3" in captured.out
+    assert "could not write" in captured.err

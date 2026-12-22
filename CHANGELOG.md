@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `ragbench run --json PATH` checks the path before the run, so a directory or a path under a
+  file fails at once instead of after the whole benchmark, and a write that fails at the end
+  prints an error and exits 2 instead of a traceback.
 - Voyage requests are cut at 240,000 characters as well as 128 texts. Long chunks (whole
   documents, say) could put one request over Voyage's per-request token cap, and the run failed
   with a 400 part way through, after the earlier batches had been paid for.
