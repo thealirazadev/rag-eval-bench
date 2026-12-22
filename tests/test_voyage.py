@@ -192,3 +192,21 @@ def test_retry_after_dates_without_a_zone_are_read_as_utc() -> None:
     assert _parse_retry_after("Mon, 01 Jan 2001 00:00:00 -0000") == 0.0
     assert _parse_retry_after("-3") == 0.0
     assert _parse_retry_after(None) is None
+
+
+def test_voyage_cuts_batches_at_the_character_limit_too() -> None:
+    sizes: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sizes.append(len(json.loads(request.content)["input"]))
+        return ok(sizes[-1])
+
+    embedder = voyage(handler)
+    long = "x" * (embedder.max_batch_chars // 2)
+    huge = "y" * (embedder.max_batch_chars * 2)
+
+    vectors = embedder.embed([long, long, long, huge, "short", "short"], "document")
+
+    # Two halves fill a batch; a text over the limit goes alone; short texts share a batch.
+    assert sizes == [2, 1, 1, 2]
+    assert len(vectors) == 6

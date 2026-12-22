@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Voyage requests are cut at 240,000 characters as well as 128 texts. Long chunks (whole
+  documents, say) could put one request over Voyage's per-request token cap, and the run failed
+  with a 400 part way through, after the earlier batches had been paid for.
 - A voyage embedder name other than `voyage` or `voyage:<model>` is refused. `dense:voyage-3-large`
   used to run `voyage-3.5` while the results table named the retriever after another model.
 - `ragbench compare base.json new.json` pairs two saved runs of the same dataset query by

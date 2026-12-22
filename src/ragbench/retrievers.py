@@ -10,7 +10,7 @@ import random
 import re
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Protocol, runtime_checkable
 
 import httpx
@@ -216,6 +216,11 @@ class VoyageEmbedder:
 
     url = "https://api.voyageai.com/v1/embeddings"
     batch_size = 128
+    # Voyage also caps the tokens in one request (120K for voyage-3-large, 320K for voyage-3.5),
+    # and 128 whole documents easily pass that, failing the run part way through with a 400.
+    # Batches are cut at this many characters as well: about 80K tokens at three characters a
+    # token, under the smallest cap. A longer text goes alone and the API truncates it.
+    max_batch_chars = 240_000
     retryable_statuses = frozenset({429, 500, 502, 503, 504})
     max_retry_after = 120.0
 
@@ -236,11 +241,26 @@ class VoyageEmbedder:
         self._random = random.Random()
 
     def embed(self, texts: Sequence[str], kind: str) -> list[list[float]]:
+        input_type = "query" if kind == "query" else "document"
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), self.batch_size):
-            batch = list(texts[start : start + self.batch_size])
-            vectors.extend(self._embed_batch(batch, "query" if kind == "query" else "document"))
+        for batch in self._batches(texts):
+            vectors.extend(self._embed_batch(batch, input_type))
         return vectors
+
+    def _batches(self, texts: Sequence[str]) -> Iterator[list[str]]:
+        """Consecutive runs of texts within both the count and the character limit."""
+        batch: list[str] = []
+        chars = 0
+        for text in texts:
+            if batch and (
+                len(batch) == self.batch_size or chars + len(text) > self.max_batch_chars
+            ):
+                yield batch
+                batch, chars = [], 0
+            batch.append(text)
+            chars += len(text)
+        if batch:
+            yield batch
 
     def _embed_batch(self, batch: list[str], input_type: str) -> list[list[float]]:
         payload = {"input": batch, "model": self._model, "input_type": input_type}

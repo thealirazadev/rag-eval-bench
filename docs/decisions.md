@@ -20,7 +20,8 @@
   `hybrid:voyage` over the same chunks pay for the corpus once. Queries are embedded in one batched
   call per evaluation (not one request per query, per fetch), inside the timed loop, so ms/query
   still includes query embedding and stays comparable between retrievers. Query vectors are not
-  shared across evaluations for the same reason.
+  shared across evaluations for the same reason. A Voyage request holds at most 128 texts and
+  240,000 characters, so whole-document chunks stay under the API's per-request token cap.
 - **Strict dataset loading.** A query labeled with an unknown document id is a dataset bug that
   would silently lower recall; the loader fails instead.
 - **Bootstrap intervals, not p-values.** A seeded bootstrap over queries needs no distribution
